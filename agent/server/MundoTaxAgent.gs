@@ -1,5 +1,6 @@
 /**
- * MundoTaxAgent.gs — Crispus Mundo Tax Agent (add-on file, v1.0 — Nov 1, 2026)
+ * MundoTaxAgent.gs — Crispus Mundo Tax Agent (add-on file, v1.0 — Nov 1, 2026; v1.1 — Nov 26, 2026 adds Draft prep mode,
+ *   see MundoTaxAgentDraft.gs — install BOTH files)
  *
  * The "brain" of the Crispus Mundo Tax Agent Chrome extension and phone/computer app.
  * Lives inside the Tax Platform so it works with your computer off, uses the Tax Platform's own
@@ -23,11 +24,14 @@
  */
 
 var MTA = {
-  VERSION: '1.0.0',
+  VERSION: '1.1.0',
   MAX_STEPS: 400,
   SHEET: 'MUNDO_AGENT_RUNS',
-  HEADERS: ['id', 'returnId', 'clientId', 'startedBy', 'status', 'steps', 'done', 'transcript', 'note', 'createdAt', 'updatedAt'],
-  BLOCKED: /(e-?\s?file|transmit|submit\s*(the\s*)?return|send\s*to\s*(the\s*)?(irs|state)|\bsign(ature)?\b|\bpay(ment)?\b|purchase|\bbuy\b|checkout|\bdelete\b|\bremove\b|\berase\b|refund\s*transfer|bank\s*product|\bloan\b|log\s*-?\s*out|sign\s*-?\s*out|8879|authori[sz]e|\bprint\b|change\s*password|preparer\s*setup|office\s*setup)/i,
+  HEADERS: ['id', 'returnId', 'clientId', 'startedBy', 'status', 'steps', 'done', 'transcript', 'note', 'createdAt', 'updatedAt',
+    'mode', 'flags', 'outputs', 'rollForward', 'typed', 'totals', 'hits'],   // v1.1 columns (added at the end)
+  JSON_COLS: ['done', 'transcript', 'flags', 'outputs', 'rollForward', 'typed', 'totals', 'hits'],
+  BLOCKED: /(e-?\s?file|transmit|submit\s*(the\s*)?return|send\s*to\s*(the\s*)?(irs|state)|\bsign(ature)?\b|\bpay(ment)?\b|purchase|\bbuy\b|checkout|\bdelete\b|\bremove\b|\berase\b|refund\s*transfer|bank\s*product|\bloan\b|log\s*-?\s*out|sign\s*-?\s*out|8879|authori[sz]e|\bprint\b|change\s*password|preparer\s*setup|office\s*setup|\bmark(ed)?\s*(as\s*)?complete\b|\bcomplete\s+(this\s+|the\s+)?return\b|\breturn\s+(is\s+)?complete\b|history\.(back|go)|location\.reload)/i,
+  DUE_DILIGENCE: /8867|due\s*-?\s*diligence/i,   // v1.1: the agent never answers Form 8867 — preparer only
   IDENTITY: /(ssn|social.?sec.?num|\bein\b|_ein|ein_|fein|\btin\b|itin|routing|\brtn\b|acct|account|bank|\bpin\b|password|passwd|signature|efile|e_file)/i,
   FORM_NAV: /^(direct input|interview|w-?2|1099[- ]?[a-z]{1,4}|1098[- ]?[a-z]?|ssa-?1099|1095-?a|schedule [a-z0-9]{1,3}|sch ?[a-z0-9]{1,3}|form \d{3,4}[a-z]?|add( new)?|new)$/i
 };
@@ -76,12 +80,16 @@ function mtaRoute_(b) {
     if (a === 'signout') { staffLogout(b.token); return { ok: true }; }
     if (a === 'returns') return { ok: true, returns: mtaReturns_(ctx) };
     if (a === 'load') return mtaLoad_(ctx, String(b.returnId || ''));
-    if (a === 'start') return mtaStart_(ctx, String(b.returnId || ''));
+    if (a === 'start') return mtaStart_(ctx, String(b.returnId || ''), b.mode ? String(b.mode) : '');
     if (a === 'step') return mtaStep_(ctx, String(b.runId || ''), b.observation || {}, String(b.lastResult || ''));
     if (a === 'pause' || a === 'stop') return mtaSetStatus_(ctx, String(b.runId || ''), a === 'stop' ? 'STOPPED' : 'PAUSED');
     if (a === 'runs') return { ok: true, runs: mtaRuns_(ctx) };
     if (a === 'school') return mtaSetSchool_(ctx, String(b.returnId || ''), String(b.district || ''));
     if (a === 'run') return { ok: true, run: mtaRunView_(mtaRun_(String(b.runId || ''))) };
+    if (a === 'mode') return mtdSetMode_(ctx, String(b.returnId || ''), String(b.mode || ''), String(b.residency || ''));   // v1.1
+    if (a === 'context') return mtdContext_(ctx, String(b.returnId || ''));
+    if (a === 'draftOutputs') return mtdRedoOutputs_(ctx, String(b.runId || ''));
+    if (a === 'balanceNotice') return mtdBalance_(ctx, b);
     throw new Error('Unknown request.');
   } finally {
     STAFF_CTX_ = null;
@@ -127,9 +135,10 @@ function mtaClientName_(clientId) {
 function mtaReturns_(ctx) {
   return rows_('RETURNS').filter(function (r) { return staffTaxClientInScope_(ctx, r.clientId); })
     .map(function (r) {
-      var g; try { g = mtaGate_(ctx, r.id); } catch (e) { g = { ready: false, blockers: [String(e.message)] }; }
+      var mode = mtdMode_(r.id);
+      var g; try { g = mode === 'DRAFT' ? mtdGate_(ctx, r.id) : mtaGate_(ctx, r.id); } catch (e) { g = { ready: false, blockers: [String(e.message)] }; }
       return { returnId: r.id, client: mtaClientName_(r.clientId), taxYear: r.taxYear, returnType: r.returnType, stage: r.stage,
-        ready: g.ready, blockers: g.blockers.slice(0, 6) };
+        mode: mode, ready: g.ready, blockers: g.blockers.slice(0, 6) };
     })
     .sort(function (a, b) { return (b.ready ? 1 : 0) - (a.ready ? 1 : 0); }).slice(0, 200);
 }
@@ -183,6 +192,8 @@ function mtaAllowed_(approved, extras) {
     set[mtaNorm_(x)] = true;
     String(x).split(/\s+/).forEach(function (p) { if (p.length > 1) set[mtaNorm_(p)] = true; });
   });
+  approved.forEach(function (d) { d.lines.forEach(function (l) {                 // v1.1: month/day/year lists for dates
+    if (typeof mtdDateParts_ === 'function') mtdDateParts_(l.value).forEach(function (p) { set[mtaNorm_(p)] = true; }); }); });
   return set;
 }
 
@@ -195,6 +206,8 @@ function mtaSheet_() {
     sh = ss.insertSheet(MTA.SHEET);
     sh.getRange(1, 1, 1, MTA.HEADERS.length).setValues([MTA.HEADERS]).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn && sh.getLastColumn() < MTA.HEADERS.length) {   // v1.1: add the new columns to an existing sheet
+    sh.getRange(1, 1, 1, MTA.HEADERS.length).setValues([MTA.HEADERS]).setFontWeight('bold');
   }
   return sh;
 }
@@ -206,8 +219,11 @@ function mtaRun_(runId) {
     if (vals[i][0] === runId) {
       var o = { _row: i + 1 };
       MTA.HEADERS.forEach(function (h, j) { o[h] = vals[i][j]; });
-      o.done = o.done ? JSON.parse(o.done) : [];
-      o.transcript = o.transcript ? JSON.parse(o.transcript) : [];
+      MTA.JSON_COLS.forEach(function (k) {
+        var dflt = (k === 'outputs' || k === 'totals') ? {} : [];
+        try { o[k] = o[k] ? JSON.parse(o[k]) : dflt; } catch (e) { o[k] = dflt; }
+      });
+      o.mode = o.mode === 'DRAFT' ? 'DRAFT' : 'ENTER';
       o.steps = Number(o.steps || 0);
       return o;
     }
@@ -218,8 +234,8 @@ function mtaRun_(runId) {
 function mtaSave_(run) {
   run.updatedAt = new Date().toISOString();
   var row = MTA.HEADERS.map(function (h) {
-    if (h === 'done') return JSON.stringify(run.done || []);
     if (h === 'transcript') return JSON.stringify((run.transcript || []).slice(-60));
+    if (MTA.JSON_COLS.indexOf(h) >= 0) return JSON.stringify(run[h] || ((h === 'outputs' || h === 'totals') ? {} : []));
     return run[h] === undefined ? '' : run[h];
   });
   mtaSheet_().getRange(run._row, 1, 1, row.length).setValues([row]);
@@ -227,7 +243,8 @@ function mtaSave_(run) {
 
 function mtaRunView_(r) {
   return { runId: r.id, returnId: r.returnId, client: mtaClientName_(r.clientId), startedBy: r.startedBy, status: r.status, steps: r.steps,
-    maxSteps: MTA.MAX_STEPS, done: r.done, transcript: r.transcript.slice(-25), note: r.note, updatedAt: r.updatedAt };
+    maxSteps: MTA.MAX_STEPS, done: r.done, transcript: r.transcript.slice(-25), note: r.note, updatedAt: r.updatedAt,
+    mode: r.mode, flags: r.flags || [], outputs: r.outputs || {}, totals: r.totals || {}, rollForward: r.rollForward || [] };
 }
 
 function mtaRuns_(ctx) {
@@ -236,7 +253,8 @@ function mtaRuns_(ctx) {
     var o = {}; MTA.HEADERS.forEach(function (h, j) { o[h] = v[j]; });
     return o;
   }).filter(function (o) { return staffTaxClientInScope_(ctx, o.clientId); }).map(function (o) {
-    return { runId: o.id, client: mtaClientName_(o.clientId), status: o.status, steps: Number(o.steps || 0), updatedAt: o.updatedAt, startedBy: o.startedBy };
+    return { runId: o.id, client: mtaClientName_(o.clientId), status: o.status, steps: Number(o.steps || 0), updatedAt: o.updatedAt, startedBy: o.startedBy,
+      mode: o.mode === 'DRAFT' ? 'DRAFT' : 'ENTER' };
   });
 }
 
@@ -255,26 +273,29 @@ function mtaSetSchool_(ctx, returnId, district) {
 }
 
 function mtaLoad_(ctx, returnId) {
-  var g = mtaGate_(ctx, returnId);
-  var approved = g.ready ? mtaApproved_(returnId) : [];
+  var mode = mtdMode_(returnId);
+  var g = mode === 'DRAFT' ? mtdGate_(ctx, returnId) : mtaGate_(ctx, returnId);
+  var approved = g.ready ? (mode === 'DRAFT' ? mtdLines_(returnId) : mtaApproved_(returnId)) : [];
   return { ok: true, returnId: returnId, client: mtaClientName_(g.ret.clientId), taxYear: g.ret.taxYear, ready: g.ready, blockers: g.blockers,
+    mode: mode, residency: mtdResidency_(g.ret.clientId),
     schoolDistrict: mtaSchool_(g.ret.clientId),
     documents: approved.map(function (d) {
-      return { doc: d.doc, form: d.form, lines: d.lines.map(function (l) { return { label: l.label || l.source, value: l.preparerOnly ? '(you enter this)' : l.value }; }) };
+      return { doc: d.doc, form: d.form, lines: d.lines.map(function (l) { return { label: l.label || l.source, value: l.preparerOnly ? '(you enter this)' : l.value, status: l.status || '' }; }) };
     }) };
 }
 
-function mtaStart_(ctx, returnId) {
+function mtaStart_(ctx, returnId, modeAsked) {
   mtaCanRun_(ctx);
-  var g = mtaGate_(ctx, returnId);
+  var mode = modeAsked ? (String(modeAsked).toUpperCase() === 'DRAFT' ? 'DRAFT' : 'ENTER') : mtdMode_(returnId);   // v1.1
+  var g = mode === 'DRAFT' ? mtdGate_(ctx, returnId) : mtaGate_(ctx, returnId);
   if (!g.ready) throw new Error('Not ready for SuccessTax: ' + g.blockers.join('; '));
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     var id = Utilities.getUuid().replace(/-/g, '');
     var now = new Date().toISOString();
-    mtaSheet_().appendRow([id, returnId, g.ret.clientId, ctx.email, 'RUNNING', 0, '[]', '[]', '', now, now]);
-    securityEvent_('MUNDO_AGENT_START', 'SUCCESS', 'MEDIUM', { returnId: returnId, details: { runId: id } });
-    return { ok: true, runId: id };
+    mtaSheet_().appendRow([id, returnId, g.ret.clientId, ctx.email, 'RUNNING', 0, '[]', '[]', '', now, now, mode, '[]', '{}', '[]', '[]', '{}', '[]']);
+    securityEvent_('MUNDO_AGENT_START', 'SUCCESS', 'MEDIUM', { returnId: returnId, details: { runId: id, mode: mode } });
+    return { ok: true, runId: id, mode: mode };
   } finally { lock.releaseLock(); }
 }
 
@@ -308,7 +329,13 @@ function mtaScrub_(obs) {
 /** Check one AI-chosen step against the page and the approved return. Returns {ok, act} or {ok:false, reason}. */
 function mtaCheck_(act, obs, approved, allowed, docKeys) {
   var a = String(act.action || '');
-  if (['click', 'type', 'select', 'check', 'scroll', 'wait', 'mark_done', 'ask_preparer', 'finished'].indexOf(a) < 0) return { ok: false, reason: 'unknown action' };
+  if (['click', 'type', 'select', 'check', 'scroll', 'wait', 'mark_done', 'flag', 'ask_preparer', 'finished'].indexOf(a) < 0) return { ok: false, reason: 'unknown action' };
+  if (a === 'flag') {                                                              // v1.1: numbered review item, changes nothing on the page
+    var cat = String(act.category || 'REVIEW').toUpperCase();
+    if (['ROLLFORWARD', 'RESIDENCY', 'REVIEW', 'CLIENT'].indexOf(cat) < 0) cat = 'REVIEW';
+    if (!String(act.message || '').trim()) return { ok: false, reason: 'a flag needs a message' };
+    return { ok: true, act: { action: a, category: cat, message: cgRedact_(String(act.message)).text.slice(0, 400) } };
+  }
   if (a === 'scroll' || a === 'wait') return { ok: true, act: { action: a } };
   if (a === 'ask_preparer' || a === 'finished') return { ok: true, act: { action: a, message: String(act.message || '').slice(0, 1000) } };
   if (a === 'mark_done') {
@@ -319,6 +346,8 @@ function mtaCheck_(act, obs, approved, allowed, docKeys) {
   for (var i = 0; i < obs.elements.length; i++) if (obs.elements[i].ref === act.ref) { el = obs.elements[i]; break; }
   if (!el) return { ok: false, reason: 'that element is not on the page' };
   var words = [el.label, el.name, el.id, el.value, el.href].join(' ');
+  if (MTA.DUE_DILIGENCE.test([el.label, el.name, el.id].join(' '))) return { ok: false, reason: 'Form 8867 / due diligence is preparer-only — flag it instead' };
+  if (/^\s*(mark\s+)?complete\s*$/i.test(String(el.label || el.value || ''))) return { ok: false, reason: '"Complete" is preparer-only — leave the return Incomplete' };
   if (a === 'click' || a === 'check') {
     if (MTA.BLOCKED.test(words)) return { ok: false, reason: '"' + String(el.label || el.name).slice(0, 40) + '" is preparer-only — the agent never presses it' };
     if (el.type === 'password' || el.type === 'file') return { ok: false, reason: 'restricted element' };
@@ -329,7 +358,7 @@ function mtaCheck_(act, obs, approved, allowed, docKeys) {
     var opt = null;
     (el.options || []).forEach(function (o) { if (!opt && (mtaNorm_(o.value) === mtaNorm_(value) || mtaNorm_(o.text) === mtaNorm_(value))) opt = o; });
     if (!opt) return { ok: false, reason: 'that choice is not in the list' };
-    if (MTA.BLOCKED.test(opt.text + ' ' + opt.value)) return { ok: false, reason: 'that choice is preparer-only' };
+    if (MTA.BLOCKED.test(opt.text + ' ' + opt.value) || /^\s*complete\s*$/i.test(opt.text)) return { ok: false, reason: 'that choice is preparer-only' };
     if (!allowed[mtaNorm_(opt.value)] && !allowed[mtaNorm_(opt.text)] && !MTA.FORM_NAV.test(String(opt.text).trim()))
       return { ok: false, reason: 'that choice is not on the approved return — ask the preparer' };
     return { ok: true, act: { action: a, ref: el.ref, value: opt.value } };
@@ -349,21 +378,30 @@ function mtaStep_(ctx, runId, observation, lastResult) {
   if (run.status !== 'RUNNING') throw new Error('This run is ' + String(run.status).toLowerCase() + '. Start it again from the extension.');
   if (run.steps >= MTA.MAX_STEPS) throw new Error('Step limit reached (' + MTA.MAX_STEPS + '). Check the screen and finish by hand.');
   if (typeof cgAiPaused_ === 'function' && cgAiPaused_()) throw new Error('AI is paused in the Tax Platform (kill switch).');
-  var g = mtaGate_(ctx, run.returnId);                 // re-checked every step: an edit or new flag stops the agent
+  var draft = run.mode === 'DRAFT';                    // v1.1 Draft prep (MundoTaxAgentDraft.gs)
+  var g = draft ? mtdGate_(ctx, run.returnId) : mtaGate_(ctx, run.returnId);   // re-checked every step: an edit or new flag stops the agent
   if (!g.ready) { run.status = 'BLOCKED'; run.note = g.blockers.join('; '); mtaSave_(run); throw new Error('Stopped — return changed: ' + run.note); }
   var obs = mtaScrub_(observation);
   if (!/^https:\/\/([a-z0-9-]+\.)*mytaxoffice\.com\//i.test(obs.url + '/')) throw new Error('The agent only works on SuccessTax (mytaxoffice.com).');
-  var approved = mtaApproved_(run.returnId);
+  var approved = draft ? mtdLines_(run.returnId) : mtaApproved_(run.returnId);
   var client = mtaClientName_(run.clientId);
   var school = mtaSchool_(run.clientId);
-  var allowed = mtaAllowed_(approved, [client, String(g.ret.taxYear), school]);
+  var residency = mtdResidency_(run.clientId);
+  if (draft && residency === 'unclear') school = '';   // residency unclear: the state pop-up stays blank
+  var allowed = mtaAllowed_(approved, draft ? mtdExtras_(g.ret, client, school) : [client, String(g.ret.taxYear), school]);
   var todo = approved.filter(function (d) { return run.done.indexOf(d.doc) < 0; });
-  var prompt = JSON.stringify({
+  if (draft) mtdScan_(run, obs);
+  var prompt = draft ? JSON.stringify({
+    CLIENT: client, SPOUSE: mtdSpouse_(mtdClient_(run.clientId)), TAX_YEAR: g.ret.taxYear, RESIDENCY: residency, SCHOOL_DISTRICT: school,
+    CURRENT_YEAR_LINES: { documents_still_to_enter: todo, documents_done: run.done },
+    ROLL_FORWARD_ITEMS_SEEN: run.rollForward, FLAGS_SO_FAR: (run.flags || []).map(function (f) { return f.text; }),
+    RECENT_STEPS: run.transcript.slice(-12), LAST_RESULT: cgRedact_(lastResult).text.slice(0, 800), PAGE: obs
+  }) : JSON.stringify({
     CLIENT: client, TAX_YEAR: g.ret.taxYear, SCHOOL_DISTRICT: school,
     APPROVED_RETURN: { documents_still_to_enter: todo, documents_done: run.done },
     RECENT_STEPS: run.transcript.slice(-12), LAST_RESULT: cgRedact_(lastResult).text.slice(0, 800), PAGE: obs
   });
-  var raw = agentClaude_(MTA.SYSTEM, prompt.slice(0, 60000), 800);
+  var raw = agentClaude_(draft ? MTD.SYSTEM : MTA.SYSTEM, prompt.slice(0, 60000), 800);
   var act = {};
   try { act = JSON.parse(String(raw).match(/\{[\s\S]*\}/)[0]); } catch (e) { act = { action: 'ask_preparer', message: 'The AI reply could not be read.' }; }
   var chk = mtaCheck_(act, obs, approved, allowed, approved.map(function (d) { return d.doc; }));
@@ -371,18 +409,30 @@ function mtaStep_(ctx, runId, observation, lastResult) {
   var did = (String(act.action || '?') + ' ' + String(el ? (el.label || el.name || '') : (act.doc || '')).slice(0, 50)).trim();
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
+    var scanned = { rollForward: run.rollForward, hits: run.hits, totals: run.totals };
     run = mtaRun_(runId);
+    if (draft) { run.rollForward = scanned.rollForward; run.hits = scanned.hits; run.totals = scanned.totals; }
     run.steps += 1;
     var entry = { n: run.steps, did: did, thought: String(act.thought || '').slice(0, 160) };
     if (!chk.ok) entry.refused = chk.reason;
     else if (chk.act.action === 'mark_done' && run.done.indexOf(chk.act.doc) < 0) run.done.push(chk.act.doc);
-    else if (chk.act.action === 'finished') { run.status = 'READY_FOR_REVIEW'; run.note = chk.act.message; }
+    else if (chk.act.action === 'flag') {
+      run.flags = run.flags || [];
+      if (!run.flags.some(function (f) { return f.text === chk.act.message; })) run.flags.push({ category: chk.act.category, text: chk.act.message, step: run.steps });
+      entry.did = 'flag ' + chk.act.category + ': ' + chk.act.message.slice(0, 60);
+    }
+    else if (chk.act.action === 'type' && draft) { run.typed = run.typed || []; run.typed.push({ field: String(el ? (el.label || el.name || el.id) : '').slice(0, 80), value: chk.act.value }); }
+    else if (chk.act.action === 'finished') {
+      run.status = draft ? 'DRAFT_READY' : 'READY_FOR_REVIEW'; run.note = chk.act.message;
+      if (draft) { try { mtdOutputs_(run); } catch (e) { run.outputs = { errors: [String(e.message || e).slice(0, 200)] }; } }
+    }
     else if (chk.act.action === 'ask_preparer') { run.status = 'NEEDS_PREPARER'; run.note = chk.act.message; }
     run.transcript.push(entry);
     mtaSave_(run);
   } finally { lock.releaseLock(); }
   try { securityEvent_('MUNDO_AGENT_STEP', chk.ok ? 'SUCCESS' : 'BLOCKED', 'LOW', { returnId: run.returnId, details: { runId: runId, step: run.steps, did: did, refused: chk.ok ? '' : chk.reason } }); } catch (e) {}
-  var out = { ok: true, step: run.steps, did: did, thought: entry.thought, status: run.status,
+  var out = { ok: true, step: run.steps, did: entry.did, thought: entry.thought, status: run.status, mode: run.mode,
+    outputs: run.status === 'DRAFT_READY' ? run.outputs : undefined,
     preparerOnly: approved.reduce(function (n, d) { return n.concat(d.lines.filter(function (l) { return l.preparerOnly; }).map(function (l) { return d.doc + ': ' + (l.label || l.source); })); }, []) };
   if (!chk.ok) { out.action = 'refused'; out.reason = chk.reason; } else { for (var k in chk.act) out[k] = chk.act[k]; }
   return out;

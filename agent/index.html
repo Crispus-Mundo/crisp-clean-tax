@@ -20,12 +20,14 @@ button{padding:12px 16px;border:0;border-radius:10px;margin:5px 6px 5px 0;backgr
 button.ghost{background:#fff;color:var(--navy);border:1px solid var(--navy)}button.stop{background:#a4281d}
 .hidden{display:none}.ok{color:#1e6b34;font-weight:600}.bad{color:#a4281d;font-weight:600}small,.muted{color:#5c5c5c}
 .ret{border-top:1px solid #eee5cf;padding:10px 0;cursor:pointer}.ret:first-child{border:0}
+.pill.draft{background:#1B2951;color:#fff}label.chk{display:flex;gap:8px;align-items:center;margin:6px 0}label.chk input{width:auto}
+a{color:var(--navy)}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#efe6cc;color:#5b4718;margin-left:6px}
 pre{white-space:pre-wrap;background:var(--navy);color:#f4efe2;border-radius:10px;padding:10px;font-size:13px;max-height:320px;overflow:auto}
 ol li{margin:6px 0}
 </style></head>
 <body>
-<header><img src="icons/icon-192.png" alt=""><div><b>Crispus Mundo Tax Agent</b><small>Prepares returns in SuccessTax · you review &amp; e-file</small></div></header>
+<header><img src="icons/icon-192.png" alt=""><div><b>Crispus Mundo Tax Agent</b><small>Drafts &amp; enters returns in SuccessTax · you review &amp; e-file</small></div></header>
 <main>
   <section id="signin" class="card">
     <h2>Sign in</h2><p class="muted">Use your Tax Platform email and PIN.</p>
@@ -41,7 +43,8 @@ ol li{margin:6px 0}
   <section class="card">
     <h2>Typing into SuccessTax happens on a computer</h2>
     <p class="muted">A phone can't type into SuccessTax. This app shows which returns are ready, follows the agent live, and lets you pause or stop it. The typing itself is done by the <b>Crispus Mundo Tax Agent</b> Chrome extension on your computer.</p>
-    <ol><li>Open SuccessTax in Chrome and open the client's return.</li><li>Click the gold <b>CM</b> button in Chrome's toolbar.</li><li>Sign in, pick the return, press <b>Start</b>, and watch.</li></ol>
+    <ol><li>Here, pick the return and choose <b>Draft prep</b> or <b>Enter a signed-off return</b>, then Save choice.</li><li>Sign in to SuccessTax in Chrome yourself (you enter the security PIN). Use only SuccessTax's own buttons — never Back or Refresh.</li><li>Click the gold <b>CM</b> button in Chrome's toolbar, pick the return, press <b>Start</b>, and watch.</li></ol>
+    <p class="muted">Draft prep never marks the return Complete, never answers Form 8867, and never e-files. When it finishes you get the UNFINISHED draft doc (FIRM INTERNAL), the client checklist email as an unsent Gmail draft, and Work Tracker rows.</p>
     <p id="install" class="muted"></p>
   </section>
   <p><small id="msg" aria-live="polite"></small></p>

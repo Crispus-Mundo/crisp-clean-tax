@@ -1,6 +1,6 @@
 // Stand-in Tax Platform for tests: runs MundoTaxAgent.gs with fake versions of the Tax Platform's own functions.
 const fs = require('fs'), vm = require('vm'), path = require('path');
-const src = fs.readFileSync(path.join(__dirname, 'MundoTaxAgent.gs'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, 'MundoTaxAgent.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentDraft.gs'), 'utf8');
 function world(opts = {}) {
   const tables = {
     RETURNS: [{id: 'R1', clientId: 'C1', taxYear: 2025, returnType: '1040', stage: 'REVIEW', reviewStatus: 'SIGNED_OFF', consentStatus: 'GRANTED'},
@@ -20,10 +20,22 @@ function world(opts = {}) {
     const data = sheets[name];
     return {
       getRange: (r, c, nr, nc) => ({ setValues: v => { v.forEach((row, i) => { data[r - 1 + i] = row.slice(); }); return { setFontWeight() {} }; } }),
-      setFrozenRows() {}, appendRow: row => data.push(row.slice()), getDataRange: () => ({ getValues: () => data.map(r => r.slice()) }),
+      setFrozenRows() {}, getLastColumn: () => (data[0] || []).length, appendRow: row => data.push(row.slice()), getDataRange: () => ({ getValues: () => data.map(r => r.slice()) }),
     };
   };
   const replies = (opts.replies || []).slice();
+  // Google services used by Draft prep outputs (records what was made; nothing is sent)
+  const made = {docs: [], drafts: [], sheets: [], moved: [], list: [['Priority', 'Client', 'Where found', 'Open work', 'Next step', 'Owner'], ['1', 'Jordan A Taylor', 'x', 'x', 'x', 'Cyars']]};
+  const docObj = title => { const d = {id: 'DOC' + made.docs.length, title, text: []}; made.docs.push(d);
+    const txt = () => ({setFontSize() { return this; }, setForegroundColor() { return this; }, setBold() { return this; }, setItalic() { return this; }});
+    const para = t => { d.text.push(t); return {setHeading() { return this; }, editAsText: txt, setGlyphType() { return this; }}; };
+    const cellRow = {getNumCells: () => 1, getCell: () => ({setBackgroundColor() { return this; }, editAsText: txt})};
+    return {getId: () => d.id, addHeader: () => ({appendParagraph: para}), addFooter: () => ({appendParagraph: para}), saveAndClose() {},
+      getBody: () => ({appendParagraph: para, appendListItem: para, appendTable: rows => { d.text.push(JSON.stringify(rows)); return {setBorderColor() {}, getRow: () => cellRow}; }})}; };
+  if (!opts.noGoogle) Object.assign(opts, {});
+  const google = opts.googleDenied ? {
+    DocumentApp: {create: () => { throw new Error('You do not have permission to call DocumentApp.create'); }},
+  } : {};
   const ctxFor = t => t === 'TOK-EMP' ? {name: 'Cyars', email: 'cyars@x', tier: 'OWNER', scope: 'mine', allowed: ['C1', 'C2']}
     : t === 'TOK-INT' ? {name: 'Issa', email: 'issa@x', tier: 'INTERN', scope: 'mine', allowed: ['C1']} : null;
   const g = {
@@ -46,11 +58,22 @@ function world(opts = {}) {
     LockService: {getScriptLock: () => ({waitLock() {}, releaseLock() {}})},
     Utilities: {getUuid: () => 'u' + Math.random().toString(16).slice(2) + '-x', formatDate: d => d.toISOString()},
     PropertiesService: {getScriptProperties: () => ({getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }})},
+    DocumentApp: google.DocumentApp || {create: docObj, ParagraphHeading: {}, GlyphType: {}},
+    DriveApp: {getFileById: id => ({moveTo: f => made.moved.push(id)}), getFolderById: id => ({id, getName: () => 'F' + id, getUrl: () => 'https://drive/' + id,
+      getFiles: () => { const a = [{getName: () => '2025 IRS Wage & Income transcript.pdf', getUrl: () => 'u1', getLastUpdated: () => new Date()}]; return {hasNext: () => a.length > 0, next: () => a.shift()}; },
+      searchFolders: () => { let n = 1; return {hasNext: () => n-- > 0, next: () => ({getName: () => 'EXAMPLE, PAT', getUrl: () => 'fu', getFiles: () => { const a = [{getName: () => '2025 IRS Wage & Income transcript.pdf', getUrl: () => 'u1', getLastUpdated: () => new Date()}]; return {hasNext: () => a.length > 0, next: () => a.shift()}; }})}; },
+      searchFiles: () => ({hasNext: () => false})})},
+    GmailApp: {createDraft: (to, subj, body, o) => { made.drafts.push({to, subj, body, html: o.htmlBody}); return {getMessage: () => ({getId: () => 'M' + made.drafts.length})}; },
+      search: () => [{getFirstMessageSubject: () => 'IRS letter CP2000', getLastMessageDate: () => new Date(), getPermalink: () => 'gl'}]},
+    SpreadsheetApp: {create: title => { const sh = {title, rows: null}; made.sheets.push(sh);
+        return {getId: () => 'SS' + made.sheets.length, getUrl: () => 'https://sheet/' + made.sheets.length, getSheets: () => [{getRange: () => ({setValues: v => { sh.rows = v; }})}]}; },
+      openById: () => ({getSheets: () => [{getDataRange: () => ({getValues: () => made.list.map(r => r.slice())}),
+        getRange: (r, c) => ({setValue: v => { (made.list[r - 1] = made.list[r - 1] || [])[c - 1] = v; return {setFontWeight() {}}; }})}]})},
     ContentService: {MimeType: {JSON: 'json'}, createTextOutput: s => ({setMimeType: () => ({body: s})})},
   };
   vm.createContext(g); vm.runInContext(src, g);
   const call = body => JSON.parse(g.doPost({postData: {contents: JSON.stringify(body)}}).body);
-  return {g, call, events, claudeCalls, sheets};
+  return {g, call, events, claudeCalls, sheets, made, tables};
 }
 
 module.exports = {world};

@@ -28,15 +28,17 @@ li{margin:2px 0}
   <div class="card">
     <b>1. Pick the return</b> <button id="refresh" class="ghost">↻</button>
     <select id="ret"></select>
+    <select id="mode" aria-label="What the agent does"><option value="ENTER">Enter a signed-off return</option><option value="DRAFT">Draft prep — DRAFT for my review</option></select>
     <div id="detail"></div>
     <div id="sdBox" class="hidden"><small>Michigan school district (asked on every SuccessTax screen):</small>
       <input id="sd" placeholder="e.g. 63290 Walled Lake"><button id="sdSave" class="ghost">Save district</button></div>
   </div>
   <div class="card">
-    <b>2.</b> In SuccessTax, sign in and open this client's return in this window.<br>
+    <b>2.</b> In SuccessTax, sign in yourself (you enter the PIN). Draft prep can start from the Clients list. Never use Back or Refresh.<br>
     <b>3.</b> <button id="start">▶ Start</button><button id="pause" class="ghost">⏸ Pause</button>
     <pre id="log" aria-live="polite"></pre>
     <div id="left"></div>
+    <div id="outs"></div>
   </div>
 </div>
 <p><small id="msg" aria-live="polite"></small></p>

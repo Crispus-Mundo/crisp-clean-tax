@@ -46,14 +46,17 @@ async function loadReturns() {
 async function showReturn() {
   const id = $('ret').value; if (!id) { $('detail').innerHTML = ''; return; }
   const j = await api('load', {returnId: id});
-  $('sd').value = j.schoolDistrict || ''; $('sdBox').classList.toggle('hidden', !j.ready);
+  $('mode').value = j.mode || 'ENTER';
+  $('sd').value = j.schoolDistrict || ''; $('sdBox').classList.toggle('hidden', !j.ready || (j.mode === 'DRAFT' && j.residency === 'unclear'));
   $('detail').innerHTML = j.ready
-    ? `<p class="ok">Ready for SuccessTax — signed off in Crispus Mundo review.</p>` + j.documents.map(d => `<b>${esc(d.doc)}</b><ul>` +
+    ? (j.mode === 'DRAFT' ? `<p class="ok">Draft prep: the agent prepares a DRAFT, leaves it Incomplete, never answers Form 8867.${j.residency === 'unclear' ? ' Residency unclear — state pop-up stays blank.' : ''}</p>`
+        : `<p class="ok">Ready for SuccessTax — signed off in Crispus Mundo review.</p>`) + j.documents.map(d => `<b>${esc(d.doc)}</b><ul>` +
         d.lines.map(l => `<li>${esc(l.label)}: ${esc(l.value)}</li>`).join('') + '</ul>').join('')
     : `<p class="bad">Not ready yet:</p><ul>${j.blockers.map(b => `<li>${esc(b)}</li>`).join('')}</ul><small>Finish these in the Tax Platform, then press ↻.</small>`;
   $('start').disabled = !j.ready;
 }
 $('ret').onchange = () => showReturn().catch(e => msg(e.message));
+$('mode').onchange = async () => { try { await api('mode', {returnId: $('ret').value, mode: $('mode').value}); await showReturn(); } catch (e) { msg(e.message); } };
 $('refresh').onclick = () => loadReturns().catch(e => msg(e.message));
 $('sdSave').onclick = async () => { try { await api('school', {returnId: $('ret').value, district: $('sd').value}); msg('School district saved for this client.'); } catch (e) { msg(e.message); } };
 
@@ -81,7 +84,7 @@ async function observe(t) {
 async function run() {
   if (running) return;
   const t = await sTab();
-  runId = (await api('start', {returnId: $('ret').value})).runId;
+  runId = (await api('start', {returnId: $('ret').value, mode: $('mode').value})).runId; $('outs').innerHTML = '';
   running = true; $('start').disabled = true; $('log').textContent = '';
   log('▶ Started. Watch the SuccessTax tab. Pause or STOP any time.');
   let last = '', refusals = 0;
@@ -104,9 +107,15 @@ async function run() {
         await sleep(r.action === 'click' ? 900 : 250);
       } else if (r.action === 'scroll') { await chrome.scripting.executeScript({target: {tabId: t.id, allFrames: true}, func: () => window.scrollBy(0, innerHeight * 0.8)}); last = 'scrolled'; }
       else if (r.action === 'wait') { await sleep(1500); last = 'waited'; }
+      else if (r.action === 'flag') { last = 'flag written'; log(`🚩 ${r.step}. ${r.category}: ${r.message}`); }
       else if (r.action === 'mark_done') { last = r.doc + ' marked done'; log(`✅ ${r.step}. ${r.doc} entered and saved`); }
       else if (r.action === 'ask_preparer') { log('✋ The agent needs you: ' + r.message); msg('The agent needs you: ' + r.message); break; }
-      else if (r.action === 'finished') { log('🏁 ' + r.message); msg('Ready for your review and e-file. The agent did not e-file, sign or pay anything.'); break; }
+      else if (r.action === 'finished') { log('🏁 ' + r.message);
+        if (r.status === 'DRAFT_READY') { const o = r.outputs || {}, a = (u, t) => u ? `<li><a href="${esc(u)}" target="_blank">${t}</a></li>` : '';
+          $('outs').innerHTML = `<b>Draft ready — left Incomplete (${esc(o.flagCount || 0)} flags)</b><ul>${a(o.draftDoc, 'UNFINISHED draft doc (FIRM INTERNAL)')}${a(o.checklistEmail, 'Client checklist email (Gmail draft, unsent)')}${a(o.workTracker, 'Work Tracker rows')}</ul>` +
+            ((o.errors || []).length ? `<small class="bad">Not made: ${o.errors.map(esc).join('; ')}</small>` : '');
+          msg('Draft ready for your review passes. Not marked Complete, 8867 not answered, nothing e-filed, signed or paid.'); }
+        else msg('Ready for your review and e-file. The agent did not e-file, sign or pay anything.'); break; }
     }
   } catch (e) { log('■ ' + e.message); msg(e.message); }
   finally { running = false; $('start').disabled = false; }

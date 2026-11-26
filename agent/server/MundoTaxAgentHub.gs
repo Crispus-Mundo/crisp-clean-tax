@@ -309,3 +309,12 @@ function mthDupCheck_(ids) {
   else note = 'Same name, year and type, but the client records don\'t match (different portal file). Check which client is correct.';
   return { same: !diffTin && sameClient && sameContent, note: note, detail: detail, keep: keep ? keep.id : '' };
 }
+
+/** Run from the editor (Run ▸ mthDupReport) to log every same-name/year/type group and the verdict. Changes nothing. */
+function mthDupReport() {
+  var groups = {};
+  rows_('RETURNS').forEach(function (r) { var c = find_('CLIENTS', 'id', r.clientId) || {}; var k = String(c.displayName || '').toLowerCase() + '|' + r.taxYear + '|' + r.returnType; (groups[k] = groups[k] || []).push(r.id); });
+  var out = Object.keys(groups).filter(function (k) { return groups[k].length > 1; }).map(function (k) { var i = mthDupCheck_(groups[k]); return { group: k, verdict: i.note, keep: i.keep, detail: i.detail }; });
+  Logger.log(JSON.stringify(out));
+  return out;
+}

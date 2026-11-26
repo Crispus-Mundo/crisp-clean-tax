@@ -115,7 +115,7 @@ function mtaGate_(ctx, returnId) {
   (h.blockers || []).forEach(function (x) {
     blockers.push(String(x).replace('CONSENT_NOT_GRANTED', "Client's AI-use consent (section 7216) not on file")
       .replace(/^UNVERIFIED_ENTRY:.*/, 'A line is not verified yet').replace(/^PREPARER_APPROVAL_MISSING:.*/, 'A line is not preparer-approved yet')
-      .replace('OPEN_RED_FLAGS', 'Open RED flags').replace('UNRESOLVED_DUE_DILIGENCE', 'Due diligence not resolved'));
+      .replace('OPEN_RED_FLAGS', 'Open RED flags').replace('REVIEWER_SIGNOFF_MISSING', 'Not signed off in Crispus Mundo review yet').replace('UNRESOLVED_DUE_DILIGENCE', 'Due diligence not resolved'));
   });
   var uniq = blockers.filter(function (x, i) { return blockers.indexOf(x) === i; });
   return { ret: ret, ready: uniq.length === 0, blockers: uniq };

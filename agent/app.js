@@ -1,4 +1,9 @@
-// Crispus Mundo Tax Agent — phone & computer app (v1.2). Talks only to your Tax Platform (Apps Script, your Google account).
+// Crispus Mundo Tax Agent — phone & computer app (v1.2.1). Talks only to your Tax Platform (Apps Script, your Google account).
+// If this script and the page don't match (an old saved copy), reload once to get the matching pair.
+if (!document.getElementById('sheet') && !sessionStorage.getItem('mtaReloaded')) { sessionStorage.setItem('mtaReloaded', '1'); location.reload(); }
+// Never fail silently: any script error shows on screen.
+addEventListener('error', e => { const m = document.getElementById('msg'); if (m) { m.textContent = 'Something went wrong: ' + (e.message || 'error') + '. Tap Refresh, or close and reopen the app.'; m.className = 'toast bad on'; } });
+addEventListener('unhandledrejection', e => { const m = document.getElementById('msg'); if (m) { m.textContent = 'Something went wrong: ' + ((e.reason && e.reason.message) || 'error') + '. Tap Refresh.'; m.className = 'toast bad on'; } });
 const SERVER = 'https://script.google.com/macros/s/AKfycbwfNyYoPU947Zj2n_BJyEvXefdj6QkJjp_tIuVojSxoItl3wy5vI02M6Y7CBdvKgSJf/exec';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));

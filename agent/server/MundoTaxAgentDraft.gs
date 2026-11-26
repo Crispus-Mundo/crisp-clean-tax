@@ -68,7 +68,9 @@ MTD.SYSTEM =
   'log; wages paid with no EIN/payroll; business code not matching the work; EIC/ACTC/HOH (8867 left to preparer); bankruptcy; foreign accounts/' +
   'companies; ITIN status; address typos; "main home in U.S." checked for a client living abroad. Use category CLIENT for anything only the ' +
   'client can answer (it goes on the client checklist email), otherwise REVIEW.\n' +
-  '7. NEVER mark the return Complete; leave it Incomplete. NEVER answer Form 8867 / due-diligence questions. When every document is done and ' +
+  '7. NEVER mark the return Complete; leave it Incomplete. NEVER answer or change Form 8867 / due-diligence answers. If CARRY_8867 is true you may ' +
+  'open the 8867 screen and press its Save to keep the answers SuccessTax carried from last year, unchanged; then flag (category REVIEW) ' +
+  '"8867 answers carried from prior year — preparer confirms". Otherwise leave 8867 alone and flag it. When every document is done and ' +
   'flags are written: finished.\n' +
   'SUCCESSTAX RULES: never use the browser Back button, Refresh or re-type the URL — it logs the session out; move only with SuccessTax\'s own ' +
   'buttons/menus (Close Return, Clients, tabs). Only one person in a return at a time.\n' +
@@ -358,7 +360,7 @@ function mtdWtInbox_(ret, client, flags, docUrl, mailUrl, pdfUrl) {
   rows = rows.concat([
     ['add', proj, 'Review agent draft in SuccessTax (' + flags.length + ' numbered flags) — remove flagged items yourself', 'Cyars', 'Tax', '', docUrl || '', ''],
     ['add', proj, 'Approve and send the client checklist email (Gmail draft)', 'Cyars', 'Tax', '', mailUrl || '', '']]);
-  if (flags.some(function (f) { return f.category === 'DUE_DILIGENCE'; })) rows.push(['add', proj, 'Answer Form 8867 due diligence', 'Cyars', 'Tax', '', docUrl || '', '']);
+  if (flags.some(function (f) { return f.category === 'DUE_DILIGENCE'; })) rows.push(['add', proj, 'Review Form 8867 (carried from last year if that setting is on) and tap "I reviewed the 8867" in the agent app', 'Cyars', 'Tax', '', docUrl || '', '']);
   if (flags.some(function (f) { return f.category === 'CLIENT' || f.category === 'ROLLFORWARD' || f.category === 'RESIDENCY'; }))
     rows.push(['add', proj, 'Send missing items on the checklist', 'Client', 'Tax', '', '', '']);
   rows.push(['add', proj, 'Mark Complete and e-file after review', 'Cyars', 'Tax', '', '', '']);

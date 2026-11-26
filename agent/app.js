@@ -90,6 +90,12 @@ async function ret(id) {
   $('sheetBody').innerHTML = `<h2>${esc(j.client)} <small>${esc(j.taxYear)}</small></h2>
     <p class="${j.ready ? 'ok' : 'warn'}"><b>${j.ready ? (draft ? '✓ Ready for Draft prep' : '✓ Ready — signed off in Crispus Mundo review') : 'Not ready yet'}</b></p>
     ${j.ready ? '' : '<ul class="todo">' + j.blockers.map(b => `<li>${esc(b)}</li>`).join('') + '</ul>'}
+    ${j.reviewUrl ? `<a class="btnlink" href="${esc(j.reviewUrl)}" target="_blank" rel="noopener">Open in Crispus Mundo review to sign off ›</a>` : ''}
+    <div class="box"><b>Form 8867 (due diligence)</b>
+      ${j.f8867 && j.f8867.confirmed ? `<p class="ok">✓ You reviewed it · ${esc(j.f8867.confirmed.by)} · ${esc(String(j.f8867.confirmed.at).slice(0, 16).replace('T', ' '))}${j.f8867.confirmed.note ? ' · ' + esc(j.f8867.confirmed.note) : ''}</p>` : '<small>Not reviewed yet for this year.</small>'}
+      ${home && home.me && home.me.owner ? `<label class="chk"><input id="carry" type="checkbox"${j.f8867 && j.f8867.carry ? ' checked' : ''}> Keep last year's 8867 answers (agent saves them unchanged and flags them)</label>` : ''}
+      <input id="n8867" placeholder="Note, e.g. same household as last year, confirmed with client">
+      <button id="ok8867" class="ghost">I reviewed the 8867</button></div>
     <div class="box ${j.returnPdf ? 'okbox' : ''}"><b>Return copy (SuccessTax PDF)</b>
       ${j.returnPdf ? `<p class="ok">✓ Saved. <a href="${esc(j.returnPdf)}" target="_blank" rel="noopener">Open the return PDF</a></p>`
         : '<small class="bad">Not saved yet. The summary doc is not the return. In SuccessTax use View/Print, save it as a PDF, then upload it here (or use "Save return PDF" in the CM panel).</small>'}
@@ -114,6 +120,8 @@ async function ret(id) {
       <button id="balGo" class="ghost">Draft the notice</button><div id="balOut"></div></details>
     <p class="muted"><small>To run: open SuccessTax in Chrome on your computer, sign in yourself, click the gold <b>CM</b> button, pick this return, press <b>Start</b>.</small></p>`;
   document.querySelectorAll('input[name=mode]').forEach(x => x.onchange = () => { document.querySelectorAll('.opt').forEach(o => o.classList.toggle('sel', o.querySelector('input').checked)); $('resBox').classList.toggle('hidden', x.value !== 'DRAFT' || !x.checked); });
+  if ($('carry')) $('carry').onchange = async () => { try { await api('carry8867', {returnId: id, on: $('carry').checked}, 'Saving…'); msg($('carry').checked ? 'The agent will keep last year\'s 8867 answers and flag them for you.' : '8867 left to you.'); } catch (e) { msg(e.message, true); } };
+  $('ok8867').onclick = async () => { try { await api('confirm8867', {returnId: id, note: $('n8867').value}, 'Recording…'); msg('8867 review recorded.'); await ret(id); } catch (e) { msg(e.message, true); } };
   $('pdfIn').onchange = async () => { const f = $('pdfIn').files[0]; if (!f) return;
     if (f.size > 25e6) return msg('That PDF is over 25 MB.', true);
     try { const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });

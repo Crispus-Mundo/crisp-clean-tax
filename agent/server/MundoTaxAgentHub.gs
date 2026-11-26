@@ -231,3 +231,37 @@ function mthReturnPdf_(ctx, b) {
 }
 
 function mthReturnPdfUrl_(returnId) { return String(PropertiesService.getScriptProperties().getProperty('MTA_PDF_' + returnId) || ''); }
+
+
+/* ------------------------------------------------------------- v1.3: one-tap links + Form 8867 carry-forward */
+/* Review link: opens Crispus Mundo review for this return so sign-off is one tap away.
+ * 8867 carry-forward (owner setting per return): the agent may KEEP last year's 8867 answers that SuccessTax carried
+ * forward and save that screen, but it never changes an answer, and every 8867 is flagged until the preparer taps
+ * "I reviewed the 8867" (recorded with her name and time). Due diligence stays the preparer's certification. */
+
+function mthReviewUrl_(returnId) {
+  var base = ''; try { base = ScriptApp.getService().getUrl(); } catch (e) {}
+  return base ? base + '?view=review&ret=' + encodeURIComponent(returnId) : '';
+}
+function mth8867_(returnId) {
+  var p = PropertiesService.getScriptProperties();
+  var c = p.getProperty('MTA_8867OK_' + returnId);
+  return { carry: p.getProperty('MTA_8867CF_' + returnId) === 'Y', confirmed: c ? JSON.parse(c) : null };
+}
+function mthSet8867_(ctx, returnId, carry) {
+  mthRequireOwner_(ctx);
+  if (!find_('RETURNS', 'id', returnId)) throw new Error('Return not found.');
+  PropertiesService.getScriptProperties().setProperty('MTA_8867CF_' + returnId, carry ? 'Y' : 'N');
+  securityEvent_('MUNDO_AGENT_8867_CARRY', 'SUCCESS', 'MEDIUM', { returnId: returnId, details: { carry: !!carry } });
+  return { ok: true, carry: !!carry };
+}
+/** The preparer's own confirmation that she reviewed the 8867 answers for this year. */
+function mthConfirm8867_(ctx, returnId, note) {
+  mtaCanRun_(ctx);
+  var ret = find_('RETURNS', 'id', returnId);
+  if (!ret || !staffTaxClientInScope_(ctx, ret.clientId)) throw new Error('That client is not assigned to you.');
+  var rec = { by: ctx.name, email: ctx.email, at: new Date().toISOString(), note: String(note || '').slice(0, 300) };
+  PropertiesService.getScriptProperties().setProperty('MTA_8867OK_' + returnId, JSON.stringify(rec));
+  securityEvent_('MUNDO_AGENT_8867_CONFIRMED', 'SUCCESS', 'MEDIUM', { returnId: returnId, details: rec });
+  return { ok: true, confirmed: rec };
+}

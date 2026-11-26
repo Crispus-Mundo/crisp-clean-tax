@@ -72,6 +72,27 @@ check('no portal log for unlinked client', (() => { const n = w.g.clientLog.leng
   check('intern cannot save return PDF', /Interns/.test(w5.call({action: 'returnPdf', token: 'TOK-INT', returnId: 'R1', base64: pdf}).error));
 }
 
+// v1.3: 8867 carry-forward (owner setting) + preparer confirmation
+{
+  const w6 = world(); w6.call({action: 'mode', token: 'TOK-OWN', returnId: 'R2', mode: 'DRAFT'});
+  w6.tables.RETURNS.find(r => r.id === 'R2').consentStatus = 'GRANTED';
+  const els = [{ref: 'a', tag: 'a', label: 'Form 8867 Paid Preparer Due Diligence', href: '#'}, {ref: 'b', tag: 'input', type: 'checkbox', name: 'f8867_q1', label: 'Did you interview the taxpayer?'},
+    {ref: 'c', tag: 'button', type: 'button', id: 'SaveSubmitButton', name: 'f8867_save', label: 'Save'}];
+  const obs = {url: 'https://www.mytaxoffice.com/x', text: 'Form 8867', elements: els};
+  const q = [{action: 'click', ref: 'a'}, {action: 'click', ref: 'a'}, {action: 'check', ref: 'b'}, {action: 'click', ref: 'c'}];
+  w6.g.agentClaude_ = () => JSON.stringify(q.shift() || {action: 'wait'});
+  const r1 = w6.call({action: 'start', token: 'TOK-OWN', returnId: 'R2'}).runId;
+  check('carry off: opening 8867 refused', w6.call({action: 'step', token: 'TOK-OWN', runId: r1, observation: obs}).action === 'refused');
+  check('non-owner cannot turn on 8867 carry', /owner/.test(w6.call({action: 'carry8867', token: 'TOK-EMP', returnId: 'R2', on: true}).error));
+  check('owner turns on 8867 carry-forward', w6.call({action: 'carry8867', token: 'TOK-OWN', returnId: 'R2', on: true}).carry === true);
+  check('carry on: may open the 8867 screen', w6.call({action: 'step', token: 'TOK-OWN', runId: r1, observation: obs}).action === 'click');
+  check('carry on: still never changes an 8867 answer', w6.call({action: 'step', token: 'TOK-OWN', runId: r1, observation: obs}).action === 'refused');
+  check('carry on: may Save the carried 8867 screen', w6.call({action: 'step', token: 'TOK-OWN', runId: r1, observation: obs}).action === 'click');
+  const cf = w6.call({action: 'confirm8867', token: 'TOK-OWN', returnId: 'R2', note: 'Same household as 2024, client confirmed by phone'});
+  check('preparer confirms 8867 (name + time recorded)', cf.ok && cf.confirmed.by === 'Ciarne' && w6.call({action: 'load', token: 'TOK-OWN', returnId: 'R2'}).f8867.confirmed.by === 'Ciarne');
+  check('intern cannot confirm 8867', /Interns/.test(w6.call({action: 'confirm8867', token: 'TOK-INT', returnId: 'R1'}).error));
+}
+
 console.log('PASS', pass.length, '\n ' + pass.join('\n '));
 console.log('FAIL', fail.length, '\n ' + fail.join('\n '));
 process.exit(fail.length ? 1 : 0);

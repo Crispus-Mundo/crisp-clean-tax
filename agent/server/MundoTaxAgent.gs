@@ -103,7 +103,9 @@ function mtaRouteIn_(a, b) {
     if (a === 'context') return mtdContext_(ctx, String(b.returnId || ''));
     if (a === 'draftOutputs') return mtdRedoOutputs_(ctx, String(b.runId || ''));
     if (a === 'balanceNotice') return mtdBalance_(ctx, b);
-    if (a === 'returnPdf') return mthReturnPdf_(ctx, b);                                              // v1.3
+    if (a === 'returnPdf') return mthReturnPdf_(ctx, b);
+    if (a === 'carry8867') return mthSet8867_(ctx, String(b.returnId || ''), !!b.on);
+    if (a === 'confirm8867') return mthConfirm8867_(ctx, String(b.returnId || ''), String(b.note || ''));                                              // v1.3
     throw new Error('Unknown request.');
   } finally {
     STAFF_CTX_ = null;
@@ -292,6 +294,7 @@ function mtaLoad_(ctx, returnId) {
   var approved = g.ready ? (mode === 'DRAFT' ? mtdLines_(returnId) : mtaApproved_(returnId)) : [];
   return { ok: true, returnId: returnId, client: mtaClientName_(g.ret.clientId), taxYear: g.ret.taxYear, ready: g.ready, blockers: g.blockers,
     mode: mode, residency: mtdResidency_(g.ret.clientId), returnPdf: typeof mthReturnPdfUrl_ === 'function' ? mthReturnPdfUrl_(returnId) : '',
+    reviewUrl: typeof mthReviewUrl_ === 'function' ? mthReviewUrl_(returnId) : '', f8867: typeof mth8867_ === 'function' ? mth8867_(returnId) : null,
     schoolDistrict: mtaSchool_(g.ret.clientId),
     documents: approved.map(function (d) {
       return { doc: d.doc, form: d.form, lines: d.lines.map(function (l) { return { label: l.label || l.source, value: l.preparerOnly ? '(you enter this)' : l.value, status: l.status || '' }; }) };
@@ -360,7 +363,10 @@ function mtaCheck_(act, obs, approved, allowed, docKeys) {
   for (var i = 0; i < obs.elements.length; i++) if (obs.elements[i].ref === act.ref) { el = obs.elements[i]; break; }
   if (!el) return { ok: false, reason: 'that element is not on the page' };
   var words = [el.label, el.name, el.id, el.value, el.href].join(' ');
-  if (MTA.DUE_DILIGENCE.test([el.label, el.name, el.id].join(' '))) return { ok: false, reason: 'Form 8867 / due diligence is preparer-only — flag it instead' };
+  if (MTA.DUE_DILIGENCE.test([el.label, el.name, el.id].join(' '))) {
+    var carry = act.__carry8867 && (a === 'click') && (el.tag === 'a' || /^(open|8867|form 8867|save)$/i.test(String(el.label || '').trim()) || /SaveSubmitButton/.test(el.id || ''));
+    if (!carry) return { ok: false, reason: 'Form 8867 answers are the preparer\'s — the agent never changes them' };
+  }
   if (/^\s*(mark\s+)?complete\s*$/i.test(String(el.label || el.value || ''))) return { ok: false, reason: '"Complete" is preparer-only — leave the return Incomplete' };
   if (a === 'click' || a === 'check') {
     if (MTA.BLOCKED.test(words)) return { ok: false, reason: '"' + String(el.label || el.name).slice(0, 40) + '" is preparer-only — the agent never presses it' };
@@ -407,6 +413,7 @@ function mtaStep_(ctx, runId, observation, lastResult) {
   if (draft) mtdScan_(run, obs);
   var prompt = draft ? JSON.stringify({
     CLIENT: client, SPOUSE: mtdSpouse_(mtdClient_(run.clientId)), TAX_YEAR: g.ret.taxYear, RESIDENCY: residency, SCHOOL_DISTRICT: school,
+    CARRY_8867: typeof mth8867_ === 'function' ? mth8867_(run.returnId).carry : false,
     CURRENT_YEAR_LINES: { documents_still_to_enter: todo, documents_done: run.done },
     ROLL_FORWARD_ITEMS_SEEN: run.rollForward, FLAGS_SO_FAR: (run.flags || []).map(function (f) { return f.text; }),
     RECENT_STEPS: run.transcript.slice(-12), LAST_RESULT: cgRedact_(lastResult).text.slice(0, 800), PAGE: obs
@@ -418,6 +425,7 @@ function mtaStep_(ctx, runId, observation, lastResult) {
   var raw = agentClaude_(draft ? MTD.SYSTEM : MTA.SYSTEM, prompt.slice(0, 60000), 800);
   var act = {};
   try { act = JSON.parse(String(raw).match(/\{[\s\S]*\}/)[0]); } catch (e) { act = { action: 'ask_preparer', message: 'The AI reply could not be read.' }; }
+  if (draft && typeof mth8867_ === 'function' && mth8867_(run.returnId).carry) act.__carry8867 = true;   // v1.3 owner setting
   var chk = mtaCheck_(act, obs, approved, allowed, approved.map(function (d) { return d.doc; }));
   var el = null; obs.elements.forEach(function (x) { if (x.ref === act.ref) el = x; });
   var did = (String(act.action || '?') + ' ' + String(el ? (el.label || el.name || '') : (act.doc || '')).slice(0, 50)).trim();

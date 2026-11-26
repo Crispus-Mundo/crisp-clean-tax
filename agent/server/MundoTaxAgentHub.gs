@@ -27,7 +27,8 @@ var MTH = {
 function mthMemoOn_() {
   var G = (function () { return this; })() || globalThis;
   var saved = {}, cache = {};
-  var clear = function () { cache = {}; };
+  // a write clears only what was remembered for that same sheet (audit/log writes don't throw away everything)
+  var clear = function (sheet) { for (var k in cache) { if (sheet === undefined || k.slice(k.indexOf(':') + 1) === String(sheet)) delete cache[k]; } };
   MTH.READERS.forEach(function (n) {
     if (typeof G[n] !== 'function') return;
     var orig = G[n]; saved[n] = orig;
@@ -41,7 +42,7 @@ function mthMemoOn_() {
   MTH.WRITERS.forEach(function (n) {
     if (typeof G[n] !== 'function') return;
     var orig = G[n]; saved[n] = orig;
-    G[n] = function () { clear(); var r = orig.apply(this, arguments); clear(); return r; };
+    G[n] = function (name) { clear(typeof name === 'string' ? name : undefined); var r = orig.apply(this, arguments); clear(typeof name === 'string' ? name : undefined); return r; };
   });
   return function () { for (var n in saved) G[n] = saved[n]; };
 }

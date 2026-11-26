@@ -12,6 +12,8 @@ w.reads.n = 0; w.reads.RETURNS = 0; w.reads.ENTRIES = 0;
 const h = w.call({action: 'home', token: 'TOK-OWN'});
 check('home loads in one call', h.ok && h.returns.length === 4 && Array.isArray(h.runs), h);
 check('each sheet read once per request (memo)', w.reads.RETURNS === 1 && w.reads.n === 1, w.reads);
+check('a write to one sheet keeps other sheets remembered', (() => { const restore = w.g.mthMemoOn_(); w.reads.RETURNS = 0; w.g.rows_('RETURNS');
+  w.g.append_('AUDIT', {}); w.g.rows_('RETURNS'); restore(); return w.reads.RETURNS === 1; })(), w.reads);
 check('memo removed after request', (() => { w.reads.RETURNS = 0; w.g.rows_('RETURNS'); w.g.rows_('RETURNS'); return w.reads.RETURNS === 2; })(), w.reads);
 check('owner flagged + team listed (not the all-clients login)', h.me.owner && h.team.length === 1 && h.team[0].id === 'st-issa', h.me);
 check('TEST/fictional name -> practice automatically', h.returns.find(r => r.client === 'Other Preparer Client').practice === false && h.returns.find(r => r.returnId === 'R1').practice === false, h.returns.map(r => [r.client, r.practice]));

@@ -48,6 +48,7 @@ function world(opts = {}) {
     staff: [{Id: 'st-issa', Name: 'Issa Karali (intern)', Scope: 'jones,donley', Active: 'Y'}, {Id: 'st-own', Name: 'Ciarne', Scope: 'all', Active: 'Y'}],
     links: [{taxClientId: 'C2', portalClientId: 'example-pat', status: 'ACTIVE'}],
     clientLog: [], consents: [],
+    append_: (n, o) => true,
     portalRows_: n => n === 'Staff' ? g.staff.map(x => ({...x})) : [],
     portalUpdate_: (n, id, patch) => { const r = g.staff.find(x => x.Id === id); Object.assign(r, patch); return true; },
     portalLinkFor_: cid => g.links.find(l => l.taxClientId === cid) || null,

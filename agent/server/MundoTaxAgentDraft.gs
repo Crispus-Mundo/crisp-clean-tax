@@ -444,3 +444,11 @@ function mtdBalance_(ctx, b) {
   securityEvent_('MUNDO_AGENT_BALANCE_DRAFT', 'SUCCESS', 'LOW', { returnId: ret.id, details: { bankruptcy: !!b.bankruptcy } });
   return { ok: true, draft: url };
 }
+
+/** Run once from the editor (Run ▸ mtaAuthCheck) to approve the Google permissions Draft prep uses. Changes nothing. */
+function mtaAuthCheck() {
+  var r = { gmailDrafts: GmailApp.getDrafts().length >= 0, drive: !!DriveApp.getFolderById(MTD.FIRM_INTERNAL_FOLDER).getName(),
+    docs: typeof DocumentApp.create === 'function', sheets: !!SpreadsheetApp.openById(MTD.CLIENT_LIST).getName() };
+  Logger.log(JSON.stringify(r));
+  return r;
+}

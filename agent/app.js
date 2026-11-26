@@ -1,4 +1,4 @@
-// Crispus Mundo Tax Agent — phone & computer app (v1.2.1). Talks only to your Tax Platform (Apps Script, your Google account).
+// Crispus Mundo Tax Agent — phone & computer app (v1.3.0). Talks only to your Tax Platform (Apps Script, your Google account).
 // If this script and the page don't match (an old saved copy), reload once to get the matching pair.
 if (!document.getElementById('sheet') && !sessionStorage.getItem('mtaReloaded')) { sessionStorage.setItem('mtaReloaded', '1'); location.reload(); }
 // Never fail silently: any script error shows on screen.
@@ -90,6 +90,11 @@ async function ret(id) {
   $('sheetBody').innerHTML = `<h2>${esc(j.client)} <small>${esc(j.taxYear)}</small></h2>
     <p class="${j.ready ? 'ok' : 'warn'}"><b>${j.ready ? (draft ? '✓ Ready for Draft prep' : '✓ Ready — signed off in Crispus Mundo review') : 'Not ready yet'}</b></p>
     ${j.ready ? '' : '<ul class="todo">' + j.blockers.map(b => `<li>${esc(b)}</li>`).join('') + '</ul>'}
+    <div class="box ${j.returnPdf ? 'okbox' : ''}"><b>Return copy (SuccessTax PDF)</b>
+      ${j.returnPdf ? `<p class="ok">✓ Saved. <a href="${esc(j.returnPdf)}" target="_blank" rel="noopener">Open the return PDF</a></p>`
+        : '<small class="bad">Not saved yet. The summary doc is not the return. In SuccessTax use View/Print, save it as a PDF, then upload it here (or use "Save return PDF" in the CM panel).</small>'}
+      <label class="ghostfile">${j.returnPdf ? 'Replace' : 'Upload'} the return PDF<input id="pdfIn" type="file" accept="application/pdf,.pdf"></label>
+      <label class="chk"><input id="pdfFinal" type="checkbox"> This is the final (filed) return</label></div>
     ${needConsent && !(home.me && home.me.intern) ? `<div class="box"><b>Record the client's AI-use consent</b><small>How did they consent? This goes in the consent record and audit log.</small>
       <input id="how" placeholder="e.g. Told me by phone 11/26; portal terms + e-sign 10/27"><button id="consentGo">Record consent</button></div>` : ''}
     <h4>What should the agent do?</h4>
@@ -109,6 +114,11 @@ async function ret(id) {
       <button id="balGo" class="ghost">Draft the notice</button><div id="balOut"></div></details>
     <p class="muted"><small>To run: open SuccessTax in Chrome on your computer, sign in yourself, click the gold <b>CM</b> button, pick this return, press <b>Start</b>.</small></p>`;
   document.querySelectorAll('input[name=mode]').forEach(x => x.onchange = () => { document.querySelectorAll('.opt').forEach(o => o.classList.toggle('sel', o.querySelector('input').checked)); $('resBox').classList.toggle('hidden', x.value !== 'DRAFT' || !x.checked); });
+  $('pdfIn').onchange = async () => { const f = $('pdfIn').files[0]; if (!f) return;
+    if (f.size > 25e6) return msg('That PDF is over 25 MB.', true);
+    try { const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+      const x = await api('returnPdf', {returnId: id, base64: b64, final: $('pdfFinal').checked}, 'Saving the return PDF to FIRM INTERNAL…');
+      msg('Saved: ' + x.name); await ret(id); } catch (e) { msg(e.message, true); } };
   $('modeSave').onclick = async () => { try { await api('mode', {returnId: id, mode: document.querySelector('input[name=mode]:checked').value, residency: $('res').value}, 'Saving…'); msg('Saved. The Chrome extension uses this when you press Start.'); await load(); } catch (e) { msg(e.message, true); } };
   $('sdSave').onclick = async () => { try { await api('school', {returnId: id, district: $('sd').value}, 'Saving…'); msg('School district saved.'); } catch (e) { msg(e.message, true); } };
   if ($('consentGo')) $('consentGo').onclick = async () => { try { await api('consent', {returnId: id, how: $('how').value}, 'Recording consent…'); msg('Consent recorded.'); await load(); } catch (e) { msg(e.message, true); } };
@@ -146,7 +156,9 @@ function draftView(r) {
   return (tot ? `<p><small>Refund meter: ${tot}</small></p>` : '') +
     ((r.flags || []).length ? `<h4>Flags written by the agent</h4><ol>${r.flags.map(f => `<li><span class="pill">${esc(f.category)}</span> ${esc(f.text)}</li>`).join('')}</ol>` : '') +
     ((r.rollForward || []).length ? `<h4>Carried over from prior year</h4><ul>${r.rollForward.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '') +
-    (r.status === 'DRAFT_READY' ? `<h4>Outputs</h4> <small>(${esc(o.flagCount || 0)} numbered flags in the draft doc)</small><ul>${link(o.draftDoc, 'UNFINISHED return draft — FIRM INTERNAL (never shared)')}${link(o.checklistEmail, 'Client checklist email — Gmail draft, unsent')}${link(o.workTracker, 'Work Tracker inbox rows')}${o.clientList ? `<li>Clients With Incomplete Work: ${esc(o.clientList)}</li>` : ''}</ul>` +
+    (r.status === 'DRAFT_READY' ? `<h4>Outputs</h4> <small>(${esc(o.flagCount || 0)} numbered flags in the draft doc)</small>` +
+      (o.returnPdf ? '' : '<p class="box bad"><b>Return PDF not saved yet.</b> The summary is not the return. Open the return in the list and upload the SuccessTax PDF.</p>') +
+      `<ul>${link(o.returnPdf, 'Return copy — SuccessTax PDF')}${link(o.draftDoc, 'UNFINISHED return draft — FIRM INTERNAL (never shared)')}${link(o.checklistEmail, 'Client checklist email — Gmail draft, unsent')}${link(o.workTracker, 'Work Tracker inbox rows')}${o.clientList ? `<li>Clients With Incomplete Work: ${esc(o.clientList)}</li>` : ''}</ul>` +
       ((o.errors || []).length ? `<p class="bad"><small>Not made: ${o.errors.map(esc).join('<br>')}</small></p>` : '') + '<button id="redo" class="ghost">Make the outputs again</button>' : '');
 }
 

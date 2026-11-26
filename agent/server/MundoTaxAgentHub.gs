@@ -114,6 +114,7 @@ function mthHome_(ctx) {
     r.consent = String(ret.consentStatus || '').toUpperCase() || 'NONE';
     r.assigned = team.filter(function (t) { return t.all || (pid && t.scope.indexOf(pid) >= 0); }).map(function (t) { return { id: t.id, name: t.name, all: t.all }; });
     r.next = mthNext_(r.mode, r.ready, r.blockers);
+    r.returnPdf = mthReturnPdfUrl_(r.returnId);
     return r;
   });
   var dup = {};
@@ -194,3 +195,39 @@ function mthAfterAction_(a, b, out) {
     }
   } catch (e) {}
 }
+
+
+/* ------------------------------------------------------------- v1.3: the actual return copy (SuccessTax PDF) */
+/* Rule (Nov 26, 2026): for every return worked, the file in the folder is the ACTUAL SuccessTax return PDF
+ * ("UNFINISHED — <Client> <Year> Return (SuccessTax draft).pdf", FIRM INTERNAL). The summary doc is extra, never a stand-in.
+ * A draft is not finished until this PDF is saved. */
+
+function mthPdfName_(client, year, final) {
+  return (final ? '' : 'UNFINISHED — ') + client + ' ' + year + ' Return (SuccessTax ' + (final ? 'final' : 'draft') + ').pdf';
+}
+
+/** Save the SuccessTax View/Print PDF (sent by the CM extension or uploaded in the app) to FIRM INTERNAL. */
+function mthReturnPdf_(ctx, b) {
+  mtaCanRun_(ctx);
+  var ret = find_('RETURNS', 'id', String(b.returnId || ''));
+  if (!ret || !staffTaxClientInScope_(ctx, ret.clientId)) throw new Error('That client is not assigned to you.');
+  var data = String(b.base64 || '').replace(/^data:[^,]*,/, '');
+  if (!data) throw new Error('No PDF was received.');
+  if (data.length > 34000000) throw new Error('That PDF is too large (over 25 MB).');
+  var bytes = Utilities.base64Decode(data);
+  var head = Utilities.newBlob(bytes.slice(0, 5)).getDataAsString();
+  if (head !== '%PDF-') throw new Error('That file is not a PDF. In SuccessTax use View/Print, then save the return as a PDF.');
+  var client = mtaClientName_(ret.clientId);
+  var name = mthPdfName_(client, ret.taxYear, !!b.final);
+  var blob = Utilities.newBlob(bytes, 'application/pdf', name);
+  var f = mtdFolder_().createFile(blob);
+  f.setDescription('SuccessTax ' + (b.final ? 'final' : 'draft') + ' return copy, saved ' + mtdToday_() + ' by ' + ctx.name + ' via Crispus Mundo Tax Agent. Internal — not released to the client.');
+  var url = f.getUrl();
+  PropertiesService.getScriptProperties().setProperty('MTA_PDF_' + ret.id, url);
+  if (b.runId) { try { var r = mtaRun_(String(b.runId)); r.outputs = r.outputs || {}; r.outputs.returnPdf = url; r.outputs.missing = []; mtaSave_(r); } catch (e) {} }
+  try { mtdClientList_(client, mtdToday_() + ': return PDF saved — ' + url); } catch (e) {}
+  securityEvent_('MUNDO_AGENT_RETURN_PDF', 'SUCCESS', 'LOW', { returnId: ret.id, details: { bytes: bytes.length } });
+  return { ok: true, url: url, name: name };
+}
+
+function mthReturnPdfUrl_(returnId) { return String(PropertiesService.getScriptProperties().getProperty('MTA_PDF_' + returnId) || ''); }

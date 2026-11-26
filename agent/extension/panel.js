@@ -124,3 +124,46 @@ $('start').onclick = () => run().catch(e => msg(e.message));
 $('pause').onclick = async () => { running = false; if (runId) try { await api('pause', {runId}); } catch (_) {} log('⏸ Paused.'); };
 $('stopAll').onclick = async () => { running = false; if (runId && token) try { await api('stop', {runId}); } catch (_) {} log('■ STOPPED.'); msg('Stopped.'); };
 boot();
+
+
+/* v1.3 — Save the ACTUAL SuccessTax return (View/Print PDF) to FIRM INTERNAL.
+ * You click View/Print in SuccessTax; the panel watches for the new window, reads the PDF with your SuccessTax sign-in
+ * and sends it to the Tax Platform. Nothing is printed, signed or filed. */
+const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+async function pdfFrom(url) {
+  if (!/^https:\/\/([a-z0-9-]+\.)*mytaxoffice\.com\//i.test(url)) return null;
+  const r = await fetch(url, {credentials: 'include'});
+  const buf = await r.arrayBuffer();
+  const head = String.fromCharCode.apply(null, new Uint8Array(buf.slice(0, 5)));
+  return head === '%PDF-' ? buf : null;
+}
+async function pdfInTab(tab) {
+  let buf = await pdfFrom(tab.url).catch(() => null);
+  if (buf) return buf;
+  try {   // the print window may wrap the PDF in an embed/iframe/object
+    const found = (await chrome.scripting.executeScript({target: {tabId: tab.id, allFrames: true},
+      func: () => [...document.querySelectorAll('embed[src],iframe[src],object[data],a[href$=".pdf"]')].map(e => e.src || e.data || e.href)})).flatMap(x => x.result || []);
+    for (const u of found) { buf = await pdfFrom(new URL(u, tab.url).href).catch(() => null); if (buf) return buf; }
+  } catch (_) {}
+  return null;
+}
+$('pdfBtn').onclick = async () => {
+  const id = $('ret').value; if (!id) return msg('Pick the return first.');
+  $('pdfOut').innerHTML = '<small>Now click <b>View/Print</b> in SuccessTax. Waiting up to 2 minutes…</small>';
+  const start = Date.now(); let done = false;
+  const tryTab = async t => {
+    if (done || !t || !t.url || t.status !== 'complete') return;
+    const buf = await pdfInTab(t); if (!buf || done) return; done = true;
+    try { const x = await api('returnPdf', {returnId: id, runId, base64: b64(buf), final: $('pdfFinal').checked});
+      $('pdfOut').innerHTML = `<p class="ok">✓ Saved: <a href="${esc(x.url)}" target="_blank">${esc(x.name)}</a></p>`; log('📄 Return PDF saved to FIRM INTERNAL.'); }
+    catch (e) { $('pdfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+  };
+  const onUp = (tid, info, t) => { if (info.status === 'complete') tryTab(t); };
+  chrome.tabs.onUpdated.addListener(onUp);
+  while (!done && Date.now() - start < 120000) {
+    for (const t of await chrome.tabs.query({})) { if (t.id !== tabId) await tryTab(t); if (done) break; }
+    await sleep(2500);
+  }
+  chrome.tabs.onUpdated.removeListener(onUp);
+  if (!done) $('pdfOut').innerHTML = '<p class="bad">No PDF found. In the View/Print window choose Print → Save as PDF, then upload it in the agent app (open the return → Upload the return PDF).</p>';
+};

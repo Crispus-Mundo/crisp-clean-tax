@@ -24,7 +24,7 @@
  */
 
 var MTA = {
-  VERSION: '1.2.0',
+  VERSION: '1.3.0',
   MAX_STEPS: 400,
   SHEET: 'MUNDO_AGENT_RUNS',
   HEADERS: ['id', 'returnId', 'clientId', 'startedBy', 'status', 'steps', 'done', 'transcript', 'note', 'createdAt', 'updatedAt',
@@ -103,6 +103,7 @@ function mtaRouteIn_(a, b) {
     if (a === 'context') return mtdContext_(ctx, String(b.returnId || ''));
     if (a === 'draftOutputs') return mtdRedoOutputs_(ctx, String(b.runId || ''));
     if (a === 'balanceNotice') return mtdBalance_(ctx, b);
+    if (a === 'returnPdf') return mthReturnPdf_(ctx, b);                                              // v1.3
     throw new Error('Unknown request.');
   } finally {
     STAFF_CTX_ = null;
@@ -290,7 +291,7 @@ function mtaLoad_(ctx, returnId) {
   var g = mode === 'DRAFT' ? mtdGate_(ctx, returnId) : mtaGate_(ctx, returnId);
   var approved = g.ready ? (mode === 'DRAFT' ? mtdLines_(returnId) : mtaApproved_(returnId)) : [];
   return { ok: true, returnId: returnId, client: mtaClientName_(g.ret.clientId), taxYear: g.ret.taxYear, ready: g.ready, blockers: g.blockers,
-    mode: mode, residency: mtdResidency_(g.ret.clientId),
+    mode: mode, residency: mtdResidency_(g.ret.clientId), returnPdf: typeof mthReturnPdfUrl_ === 'function' ? mthReturnPdfUrl_(returnId) : '',
     schoolDistrict: mtaSchool_(g.ret.clientId),
     documents: approved.map(function (d) {
       return { doc: d.doc, form: d.form, lines: d.lines.map(function (l) { return { label: l.label || l.source, value: l.preparerOnly ? '(you enter this)' : l.value, status: l.status || '' }; }) };

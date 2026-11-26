@@ -245,6 +245,10 @@ function mtdDraftDoc_(run, ret, client, lines, flags) {
   var b = doc.getBody();
   b.appendParagraph(title).setHeading(DocumentApp.ParagraphHeading.TITLE).editAsText().setForegroundColor(navy).setFontSize(20);
   b.appendParagraph('Prepared by the agent ' + mtdToday_() + ' · run ' + String(run.id).slice(0, 8) + ' · started by ' + run.startedBy).editAsText().setFontSize(10).setForegroundColor('#5c5c5c');
+  var pdf = (run.outputs && run.outputs.returnPdf) || '';
+  var pp = b.appendParagraph(pdf ? 'RETURN COPY (SuccessTax PDF): ' + pdf
+    : 'RETURN COPY (SuccessTax PDF): NOT SAVED YET. This summary is not the return. Save the SuccessTax View/Print PDF with the agent app or the CM panel.');
+  pp.editAsText().setBold(true).setForegroundColor(pdf ? '#1e6b34' : '#a4281d');
   var st = b.appendParagraph('STATUS: left INCOMPLETE in SuccessTax. Not marked Complete, Form 8867 not answered, not signed, not e-filed. ' +
     'Review in passes, remove flagged items yourself, then e-file personally.');
   st.editAsText().setBold(true).setForegroundColor('#a4281d');
@@ -347,11 +351,13 @@ function mtdBalanceDraft_(ret, client, amount, reason, bankruptcy) {
 }
 
 /** Work Tracker inbox sheet (the Work Tracker Relay applies it to the Running To-Do List). */
-function mtdWtInbox_(ret, client, flags, docUrl, mailUrl) {
+function mtdWtInbox_(ret, client, flags, docUrl, mailUrl, pdfUrl) {
   var proj = 'Tax — ' + client + ' ' + ret.taxYear;
-  var rows = [['action', 'project', 'task', 'waiting', 'category', 'due', 'link', 'match'],
+  var rows = [['action', 'project', 'task', 'waiting', 'category', 'due', 'link', 'match']];
+  if (!pdfUrl) rows.push(['add', proj, 'Save the actual return: SuccessTax View/Print -> PDF -> "Save return PDF" in the agent app (the draft summary is not the return)', 'Cyars', 'Tax', '', '', '']);
+  rows = rows.concat([
     ['add', proj, 'Review agent draft in SuccessTax (' + flags.length + ' numbered flags) — remove flagged items yourself', 'Cyars', 'Tax', '', docUrl || '', ''],
-    ['add', proj, 'Approve and send the client checklist email (Gmail draft)', 'Cyars', 'Tax', '', mailUrl || '', '']];
+    ['add', proj, 'Approve and send the client checklist email (Gmail draft)', 'Cyars', 'Tax', '', mailUrl || '', '']]);
   if (flags.some(function (f) { return f.category === 'DUE_DILIGENCE'; })) rows.push(['add', proj, 'Answer Form 8867 due diligence', 'Cyars', 'Tax', '', docUrl || '', '']);
   if (flags.some(function (f) { return f.category === 'CLIENT' || f.category === 'ROLLFORWARD' || f.category === 'RESIDENCY'; }))
     rows.push(['add', proj, 'Send missing items on the checklist', 'Client', 'Tax', '', '', '']);
@@ -380,12 +386,15 @@ function mtdOutputs_(run) {
   var ret = find_('RETURNS', 'id', run.returnId), client = mtaClientName_(run.clientId), lines = mtdLines_(run.returnId);
   var flags = mtdAllFlags_(run, ret, lines);
   var o = run.outputs || {}; o.errors = [];
+  o.returnPdf = mtdProp_('MTA_PDF_' + run.returnId) || o.returnPdf || '';                 // v1.3: the actual return copy
+  run.outputs = o;
   var tryIt = function (k, fn) { try { o[k] = fn(); } catch (e) { o.errors.push(k + ': ' + String(e.message || e).slice(0, 160)); } };
   tryIt('draftDoc', function () { return mtdDraftDoc_(run, ret, client, lines, flags); });
   tryIt('checklistEmail', function () { return mtdChecklistDraft_(ret, client, flags); });
-  tryIt('workTracker', function () { return mtdWtInbox_(ret, client, flags, o.draftDoc, o.checklistEmail); });
+  tryIt('workTracker', function () { return mtdWtInbox_(ret, client, flags, o.draftDoc, o.checklistEmail, o.returnPdf); });
   tryIt('clientList', function () { return mtdClientList_(client, mtdToday_() + ': agent draft ready for review — ' + flags.length + ' flags — ' + (o.draftDoc || '')); });
   o.flagCount = flags.length; o.at = new Date().toISOString();
+  o.missing = o.returnPdf ? [] : ['Return PDF not saved yet: SuccessTax View/Print, then "Save return PDF". The summary doc is not the return.'];
   run.outputs = o;
   try { securityEvent_('MUNDO_AGENT_DRAFT_OUTPUTS', o.errors.length ? 'PARTIAL' : 'SUCCESS', 'LOW', { returnId: run.returnId, details: { runId: run.id, errors: o.errors.length } }); } catch (e) {}
   return o;

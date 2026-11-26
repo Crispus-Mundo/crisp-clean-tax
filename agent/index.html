@@ -40,6 +40,7 @@ button:disabled{opacity:.6}button.ghost{background:#fff;color:var(--navy);border
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chip{background:#fff;color:var(--navy);border:1.5px solid var(--navy);border-radius:99px;padding:8px 14px;min-height:40px;font-weight:600}.chip.on{background:var(--navy);color:#fff}
 label.chk{display:flex;gap:10px;align-items:center;margin:10px 0}label.chk input{width:22px;height:22px;margin:0}
 .box{background:#fff8e6;border:1px solid #efd9a2;border-radius:12px;padding:12px;margin:10px 0}.box small{display:block}
+label.ghostfile{display:inline-block;margin:8px 0;padding:12px 16px;border:1.5px solid var(--navy);border-radius:12px;color:var(--navy);font-weight:600;cursor:pointer}label.ghostfile input{display:none}.okbox{background:#eef7ef;border-color:#b7dcbd}
 ul.todo li{margin:4px 0;color:var(--warn)}
 details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
 pre{white-space:pre-wrap;background:var(--navy);color:#f4efe2;border-radius:12px;padding:12px;font-size:13px;max-height:340px;overflow:auto}
@@ -77,11 +78,11 @@ ol li{margin:6px 0}
     <ol><li>Here, tap a return and choose <b>Draft prep</b> or <b>Enter a signed-off return</b>, then Save choice.</li><li>Sign in to SuccessTax in Chrome yourself (you enter the security PIN). Use only SuccessTax's own buttons — never Back or Refresh.</li><li>Click the gold <b>CM</b> button in Chrome's toolbar, pick the return, press <b>Start</b>, and watch.</li></ol>
     <p class="muted">Draft prep never marks the return Complete, never answers Form 8867, and never e-files. When it finishes you get the UNFINISHED draft doc (FIRM INTERNAL), the client checklist email as an unsent Gmail draft, and Work Tracker rows. The client's portal shows a plain "in preparation / with your preparer" update.</p>
     <p id="install" class="muted"></p>
-    <p class="muted"><small>App version 1.2.1</small></p>
+    <p class="muted"><small>App version 1.3.0</small></p>
   </section>
 </main>
 <div id="sheet"><div class="inner"><button id="sheetClose" class="ghost" aria-label="Close">✕ Close</button><div id="sheetBody"></div></div></div>
 <div id="msg" class="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=1.2.1"></script>
+<script src="app.js?v=1.3.0"></script>
 <script src="notify.js" data-app="Mundo Tax Agent" defer></script>
 </body></html>

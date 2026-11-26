@@ -15,4 +15,6 @@ In both modes it never e-files, signs, pays, deletes, marks a return Complete or
 
 No client data is stored in this repository or on GitHub Pages — everything stays in the Tax Platform (your Google account).
 
+Spec: [SPEC.md](SPEC.md) (v1.1 — the return PDF is the file in the folder).
+
 Tests: `node server/test_server.js` (37 checks) · `node server/test_draft.js` (48, Draft prep) · `node tests/run_extension.js` (15, real Chromium) · `node server/test_hub.js` (23, v1.2 speed/assign/consent/portal status) · `node tests/run_app.js` (5, phone size) · `node tests/run_app_draft.js` (8, Draft prep screens).

@@ -50,6 +50,28 @@ check('portal: "ready for preparer review" logged on finish', !!done, w.g.client
 check('portal messages are client-safe (no figures/flags)', w.g.clientLog.every(l => !/\d,\d{3}|flag|x,x99|8867/i.test(l.detail)), w.g.clientLog);
 check('no portal log for unlinked client', (() => { const n = w.g.clientLog.length; w.call({action: 'start', token: 'TOK-OWN', returnId: 'R1'}); return w.g.clientLog.length === n; })());
 
+// v1.3: the actual return copy (SuccessTax PDF) is the file in the folder
+{
+  const w5 = world(); w5.call({action: 'mode', token: 'TOK-OWN', returnId: 'R2', mode: 'DRAFT'});
+  w5.tables.RETURNS.find(r => r.id === 'R2').consentStatus = 'GRANTED';
+  w5.g.agentClaude_ = () => JSON.stringify({action: 'finished', message: 'done'});
+  const st5 = w5.call({action: 'start', token: 'TOK-OWN', returnId: 'R2'});
+  const fin = w5.call({action: 'step', token: 'TOK-OWN', runId: st5.runId, observation: {url: 'https://www.mytaxoffice.com/x', text: '', elements: []}});
+  check('finish without PDF -> outputs say the return PDF is missing', fin.outputs.missing.length === 1 && !fin.outputs.returnPdf, fin.outputs);
+  const wt = w5.made.sheets.find(x => /^WT Inbox/.test(x.title));
+  check('Work Tracker first task = save the actual return PDF', /Save the actual return/.test(wt.rows[1][2]), wt.rows);
+  check('draft doc says the summary is not the return', /NOT SAVED YET/.test(w5.made.docs[0].text.join(' ')));
+  check('non-PDF refused', /not a PDF/.test(w5.call({action: 'returnPdf', token: 'TOK-OWN', returnId: 'R2', base64: Buffer.from('hello world').toString('base64')}).error));
+  const pdf = Buffer.from('%PDF-1.7 fake return').toString('base64');
+  const sv = w5.call({action: 'returnPdf', token: 'TOK-OWN', returnId: 'R2', runId: st5.runId, base64: pdf});
+  check('PDF saved to FIRM INTERNAL with the standard name', sv.ok && w5.made.pdfs[0].folder === '1m1dO9C0GICa9EInCrBT0L4dD5Wt18OFo' && sv.name === 'UNFINISHED — Pat Example 2025 Return (SuccessTax draft).pdf', [sv, w5.made.pdfs]);
+  check('run outputs now link the PDF', w5.call({action: 'run', token: 'TOK-OWN', runId: st5.runId}).run.outputs.returnPdf === sv.url);
+  check('load + home show the PDF link', w5.call({action: 'load', token: 'TOK-OWN', returnId: 'R2'}).returnPdf === sv.url && w5.call({action: 'home', token: 'TOK-OWN'}).returns.find(r => r.returnId === 'R2').returnPdf === sv.url);
+  w5.call({action: 'draftOutputs', token: 'TOK-OWN', runId: st5.runId});
+  check('re-made outputs: no "missing", doc links the PDF', w5.call({action: 'run', token: 'TOK-OWN', runId: st5.runId}).run.outputs.missing.length === 0 && /RETURN COPY \(SuccessTax PDF\): https/.test(w5.made.docs[w5.made.docs.length - 1].text.join(' ')));
+  check('intern cannot save return PDF', /Interns/.test(w5.call({action: 'returnPdf', token: 'TOK-INT', returnId: 'R1', base64: pdf}).error));
+}
+
 console.log('PASS', pass.length, '\n ' + pass.join('\n '));
 console.log('FAIL', fail.length, '\n ' + fail.join('\n '));
 process.exit(fail.length ? 1 : 0);

@@ -49,13 +49,14 @@ function world(opts = {}) {
     links: [{taxClientId: 'C2', portalClientId: 'example-pat', status: 'ACTIVE'}],
     clientLog: [], consents: [],
     append_: (n, o) => true,
+    evalWrites: 0,
     portalRows_: n => n === 'Staff' ? g.staff.map(x => ({...x})) : [],
     portalUpdate_: (n, id, patch) => { const r = g.staff.find(x => x.Id === id); Object.assign(r, patch); return true; },
     portalLinkFor_: cid => g.links.find(l => l.taxClientId === cid) || null,
     portalClientLog_: (pid, actor, action, detail) => { g.clientLog.push({pid, actor, action, detail}); return {}; },
     grantConsent: d => { g.consents.push(d); tables.RETURNS.find(r => r.id === d.returnId).consentStatus = 'GRANTED'; return {id: 'CON1'}; },
     find_: (n, k, v) => tables[n].find(r => r[k] === v),
-    evaluateHandoff: id => { const b = []; const r = tables.RETURNS.find(x => x.id === id);
+    evaluateHandoff: id => { g.evalWrites++; const b = []; const r = tables.RETURNS.find(x => x.id === id);
       if (r.consentStatus !== 'GRANTED') b.push('CONSENT_NOT_GRANTED'); if (opts.redFlag && id === 'R1') b.push('OPEN_RED_FLAGS');
       return {allowed: !b.length, blockers: b}; },
     andrewRows_: () => [],

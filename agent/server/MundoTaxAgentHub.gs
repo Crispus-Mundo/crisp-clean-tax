@@ -83,9 +83,28 @@ function mthNext_(mode, ready, blockers) {
   return 'Finish the items listed, then refresh.';
 }
 
+/** Read-only copy of evaluateHandoff's checks, for the list screen only (the real one also writes RETURNS.handoffStatus,
+ *  which costs ~1-2 s per return). Start and every step still call the Tax Platform's real evaluateHandoff. */
+function mthHandoffPreview_(returnId) {
+  var ret = find_('RETURNS', 'id', returnId);
+  if (!ret) throw new Error('Return not found.');
+  var b = [];
+  if (String(ret.consentStatus).toUpperCase() !== 'GRANTED') b.push('CONSENT_NOT_GRANTED');
+  rows_('ENTRIES').filter(function (e) { return e.returnId === returnId; }).forEach(function (e) {
+    if (String(e.taxTreatmentVerification).toUpperCase() !== 'VERIFIED') b.push('UNVERIFIED_ENTRY:' + e.id);
+    if (String(e.preparerStatus).toUpperCase() !== 'APPROVED') b.push('PREPARER_APPROVAL_MISSING:' + e.id);
+  });
+  if (rows_('FLAGS').some(function (f) { return f.returnId === returnId && String(f.type).toUpperCase() === 'RED' && String(f.status).toUpperCase() === 'OPEN'; })) b.push('OPEN_RED_FLAGS');
+  if (rows_('DUE_DILIGENCE').some(function (d) { return d.returnId === returnId && String(d.inconsistencyFound).toUpperCase() === 'TRUE' && String(d.inconsistencyResolved).toUpperCase() !== 'TRUE'; })) b.push('UNRESOLVED_DUE_DILIGENCE');
+  return { allowed: b.length === 0, status: b.length ? 'BLOCKED' : 'READY', blockers: b };
+}
+
 function mthHome_(ctx) {
   var team = mthTeam_();
-  var returns = mtaReturns_(ctx).map(function (r) {
+  var G = (function () { return this; })() || globalThis, realEval = G.evaluateHandoff;
+  G.evaluateHandoff = mthHandoffPreview_;                 // list screen only — restored right below
+  var list; try { list = mtaReturns_(ctx); } finally { G.evaluateHandoff = realEval; }
+  var returns = list.map(function (r) {
     var ret = find_('RETURNS', 'id', r.returnId) || {};
     var link = mthLink_(ret.clientId);
     var pid = link ? String(link.portalClientId) : '';

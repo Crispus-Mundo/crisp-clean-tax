@@ -93,6 +93,27 @@ check('no portal log for unlinked client', (() => { const n = w.g.clientLog.leng
   check('intern cannot confirm 8867', /Interns/.test(w6.call({action: 'confirm8867', token: 'TOK-INT', returnId: 'R1'}).error));
 }
 
+// v1.3.1: duplicate check by contents
+{
+  const w7 = world();
+  w7.tables.CLIENTS.push({id: 'K1', displayName: 'Omar Akbar Khan', ein: '85-0613534'}, {id: 'K2', displayName: 'Omar Akbar Khan', ein: '85-0613534'});
+  w7.tables.RETURNS.push({id: 'RA', clientId: 'K1', taxYear: 2025, returnType: '1120S', consentStatus: 'PENDING', createdAt: '2026-10-22'},
+                         {id: 'RB', clientId: 'K2', taxYear: 2025, returnType: '1120S', consentStatus: 'PENDING', createdAt: '2026-10-23'});
+  w7.tables.DOCUMENTS = []; w7.tables.FLAGS = []; w7.tables.DUE_DILIGENCE = [];
+  w7.g.links.push({taxClientId: 'K1', portalClientId: 'akbarkhan', status: 'ACTIVE'}, {taxClientId: 'K2', portalClientId: 'akbarkhan', status: 'ACTIVE'});
+  let h7 = w7.call({action: 'home', token: 'TOK-OWN'}).returns.find(r => r.returnId === 'RA');
+  check('both empty, same client -> "Duplicate ... created twice"', h7.duplicate === 'same' && /created twice/.test(h7.dupNote) && h7.dupKeep === 'RA', h7);
+  check('duplicate detail lists both returns', h7.dupDetail.length === 2 && /0 lines, 0 documents/.test(h7.dupDetail[0]), h7.dupDetail);
+  w7.tables.ENTRIES.push({returnId: 'RB', form: '1120S', line: '1a', sourceValue: '23301', preparerStatus: 'PROPOSED'});
+  h7 = w7.call({action: 'home', token: 'TOK-OWN'}).returns.find(r => r.returnId === 'RA');
+  check('different contents -> "contents differ", keep the one with work', h7.duplicate === 'different' && /contents differ/.test(h7.dupNote) && h7.dupKeep === 'RB', h7);
+  w7.tables.CLIENTS.find(c => c.id === 'K2').ein = '12-3456789';
+  h7 = w7.call({action: 'home', token: 'TOK-OWN'}).returns.find(r => r.returnId === 'RA');
+  check('different tax ID -> "Not a duplicate"', /Not a duplicate/.test(h7.dupNote), h7);
+  check('tax ID never shown in the note', !/0613534|3456789/.test(JSON.stringify(h7)));
+  check('review link uses the live address', /AKfycbwfNy.*\/exec\?view=review&ret=R2/.test(w7.call({action: 'load', token: 'TOK-OWN', returnId: 'R2'}).reviewUrl));
+}
+
 console.log('PASS', pass.length, '\n ' + pass.join('\n '));
 console.log('FAIL', fail.length, '\n ' + fail.join('\n '));
 process.exit(fail.length ? 1 : 0);

@@ -117,9 +117,13 @@ function mthHome_(ctx) {
     r.returnPdf = mthReturnPdfUrl_(r.returnId);
     return r;
   });
-  var dup = {};
-  returns.forEach(function (r) { var k = r.client + '|' + r.taxYear + '|' + r.returnType; dup[k] = (dup[k] || 0) + 1; });
-  returns.forEach(function (r) { if (dup[r.client + '|' + r.taxYear + '|' + r.returnType] > 1) r.duplicate = true; });
+  var groups = {};
+  returns.forEach(function (r) { var k = String(r.client).toLowerCase() + '|' + r.taxYear + '|' + r.returnType; (groups[k] = groups[k] || []).push(r); });
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k]; if (g.length < 2) return;
+    var info = mthDupCheck_(g.map(function (r) { return r.returnId; }));
+    g.forEach(function (r) { r.duplicate = info.same ? 'same' : 'different'; r.dupNote = info.note; r.dupDetail = info.detail; r.dupKeep = info.keep; });
+  });
   var owner = mthIsOwner_(ctx);
   return { ok: true, version: MTA.VERSION, at: new Date().toISOString(),
     me: { name: ctx.name, owner: owner, intern: String(ctx.tier).toUpperCase() === 'INTERN' },
@@ -239,9 +243,12 @@ function mthReturnPdfUrl_(returnId) { return String(PropertiesService.getScriptP
  * forward and save that screen, but it never changes an answer, and every 8867 is flagged until the preparer taps
  * "I reviewed the 8867" (recorded with her name and time). Due diligence stays the preparer's certification. */
 
+var MTH_LIVE_URL = 'https://script.google.com/macros/s/AKfycbwfNyYoPU947Zj2n_BJyEvXefdj6QkJjp_tIuVojSxoItl3wy5vI02M6Y7CBdvKgSJf/exec';
 function mthReviewUrl_(returnId) {
-  var base = ''; try { base = ScriptApp.getService().getUrl(); } catch (e) {}
-  return base ? base + '?view=review&ret=' + encodeURIComponent(returnId) : '';
+  // Always the live web-app address. ScriptApp.getService().getUrl() can hand back an older deployment's address,
+  // which opens "Page Not Found / unable to open the file" on a phone.
+  var base = String(PropertiesService.getScriptProperties().getProperty('MTA_LIVE_URL') || MTH_LIVE_URL);
+  return base + '?view=review&ret=' + encodeURIComponent(returnId);
 }
 function mth8867_(returnId) {
   var p = PropertiesService.getScriptProperties();
@@ -264,4 +271,41 @@ function mthConfirm8867_(ctx, returnId, note) {
   PropertiesService.getScriptProperties().setProperty('MTA_8867OK_' + returnId, JSON.stringify(rec));
   securityEvent_('MUNDO_AGENT_8867_CONFIRMED', 'SUCCESS', 'MEDIUM', { returnId: returnId, details: rec });
   return { ok: true, confirmed: rec };
+}
+
+
+/* ------------------------------------------------------------- v1.3.1: duplicate check by contents */
+/** Compares returns that share a client name, year and type: client record (name, tax ID, portal file), lines on the
+ *  return (form/line/value), documents, stage and review. Says plainly whether they hold the same thing. */
+function mthDupCheck_(ids) {
+  var rets = ids.map(function (id) { return find_('RETURNS', 'id', id) || { id: id }; });
+  var docs = []; try { docs = rows_('DOCUMENTS'); } catch (e) {}
+  var entries = rows_('ENTRIES');
+  var facts = rets.map(function (r) {
+    var c = find_('CLIENTS', 'id', r.clientId) || {};
+    var tin = String(c.ein || c.taxId || c.tin || c.ssnLast4 || c.ssn || '').replace(/\D/g, '');
+    var link = mthLink_(r.clientId);
+    var lines = entries.filter(function (e) { return e.returnId === r.id; })
+      .map(function (e) { return [e.form, e.line, mtaNorm_(mtaPlain_(e.sourceValue !== '' && e.sourceValue != null ? e.sourceValue : e.proposedValue))].join('|'); }).sort();
+    return { id: r.id, clientId: r.clientId, name: String(c.displayName || '').trim().toLowerCase(), tin: tin.slice(-4), portal: link ? String(link.portalClientId) : '',
+      lines: lines, sig: lines.join(';'), docs: docs.filter(function (d) { return d.returnId === r.id; }).length,
+      stage: String(r.stage || ''), review: String(r.reviewStatus || ''), created: String(r.createdAt || r.updatedAt || '') };
+  });
+  var a = facts[0];
+  var sameClient = facts.every(function (f) { return f.name === a.name && (!f.tin || !a.tin || f.tin === a.tin) && (!f.portal || !a.portal || f.portal === a.portal); });
+  var diffTin = facts.some(function (f) { return f.tin && a.tin && f.tin !== a.tin; });
+  var sameContent = facts.every(function (f) { return f.sig === a.sig && f.docs === a.docs; });
+  var detail = facts.map(function (f, i) {
+    return 'Return ' + (i + 1) + ' (' + f.id.slice(-6) + '): ' + f.lines.length + ' lines, ' + f.docs + ' documents, stage ' + (f.stage || '—').toLowerCase().replace(/_/g, ' ') +
+      ', review ' + (f.review || 'not started').toLowerCase().replace(/_/g, ' ') + (f.portal ? ', portal ' + f.portal : '') + (f.created ? ', created ' + f.created.slice(0, 10) : '');
+  });
+  // keep the one with the most work in it; ties -> the older one
+  var keep = facts.slice().sort(function (x, y) { return (y.lines.length + y.docs) - (x.lines.length + x.docs) || String(x.created).localeCompare(String(y.created)); })[0];
+  var note;
+  if (diffTin) note = 'Not a duplicate: same name, but the tax ID on the client records is different. These look like two different taxpayers or businesses.';
+  else if (sameClient && sameContent && !a.lines.length && !a.docs) note = 'Duplicate: same client, year and type, and both are empty (no lines, no documents). It was most likely created twice. Keep one.';
+  else if (sameClient && sameContent) note = 'Duplicate: same client, year and type with identical lines and documents. Keep one.';
+  else if (sameClient) note = 'Same client, year and type, but the contents differ. Check before removing either one.';
+  else note = 'Same name, year and type, but the client records don\'t match (different portal file). Check which client is correct.';
+  return { same: !diffTin && sameClient && sameContent, note: note, detail: detail, keep: keep ? keep.id : '' };
 }

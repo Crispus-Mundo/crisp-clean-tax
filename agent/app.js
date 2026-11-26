@@ -1,4 +1,4 @@
-// Crispus Mundo Tax Agent — phone & computer app (v1.3.0). Talks only to your Tax Platform (Apps Script, your Google account).
+// Crispus Mundo Tax Agent — phone & computer app (v1.3.1). Talks only to your Tax Platform (Apps Script, your Google account).
 // If this script and the page don't match (an old saved copy), reload once to get the matching pair.
 if (!document.getElementById('sheet') && !sessionStorage.getItem('mtaReloaded')) { sessionStorage.setItem('mtaReloaded', '1'); location.reload(); }
 // Never fail silently: any script error shows on screen.
@@ -59,7 +59,7 @@ function card(r) {
   const who = (r.assigned || []).filter(a => !a.all).map(a => `<span class="who" title="Assigned">${esc(a.name.replace(/\s*\(.*\)/, ''))}</span>`).join('');
   return `<button class="card ret${openId === r.returnId ? ' open' : ''}" data-r="${esc(r.returnId)}">
     <span class="dot ${cls}"></span><span class="grow"><b>${esc(r.client)}</b> <small>${esc(r.taxYear)} · ${esc(r.returnType || '')}</small>
-    ${r.duplicate ? '<span class="pill warn">possible duplicate</span>' : ''}<br>
+    ${r.duplicate === 'same' ? `<span class="pill warn">duplicate${r.dupKeep === r.returnId ? ' · keep this one' : ' · remove'}</span>` : r.duplicate ? '<span class="pill">same name · different</span>' : ''}<br>
     <small class="${cls}">${label}</small> <small class="muted">· ${r.mode === 'DRAFT' ? 'Draft prep' : 'Enter signed-off'}</small> ${who}
     ${r.next ? `<br><small class="muted">${esc(r.next)}</small>` : ''}</span><span class="chev">›</span></button>`;
 }
@@ -90,7 +90,10 @@ async function ret(id) {
   $('sheetBody').innerHTML = `<h2>${esc(j.client)} <small>${esc(j.taxYear)}</small></h2>
     <p class="${j.ready ? 'ok' : 'warn'}"><b>${j.ready ? (draft ? '✓ Ready for Draft prep' : '✓ Ready — signed off in Crispus Mundo review') : 'Not ready yet'}</b></p>
     ${j.ready ? '' : '<ul class="todo">' + j.blockers.map(b => `<li>${esc(b)}</li>`).join('') + '</ul>'}
-    ${j.reviewUrl ? `<a class="btnlink" href="${esc(j.reviewUrl)}" target="_blank" rel="noopener">Open in Crispus Mundo review to sign off ›</a>` : ''}
+    ${r.duplicate ? `<div class="box ${r.duplicate === 'same' ? '' : 'okbox'}"><b>Duplicate check</b><p>${esc(r.dupNote)}</p><small>${(r.dupDetail || []).map(esc).join('<br>')}</small>
+      ${r.dupKeep ? `<p><small>${r.dupKeep === id ? '✓ This is the one to keep (it has the most work, or is the older one).' : 'Keep the other one; this one can be removed in the Tax Platform.'}</small></p>` : ''}</div>` : ''}
+    <a class="btnlink" href="${esc(SERVER + '?view=review&ret=' + encodeURIComponent(id))}" target="_blank" rel="noopener">Open in Crispus Mundo review to sign off ›</a>
+    <small class="muted">If it says "unable to open the file", your phone opened it with a different Google account: tap ⋮ → Open in Chrome, or switch to crispcleaninc.</small>
     <div class="box"><b>Form 8867 (due diligence)</b>
       ${j.f8867 && j.f8867.confirmed ? `<p class="ok">✓ You reviewed it · ${esc(j.f8867.confirmed.by)} · ${esc(String(j.f8867.confirmed.at).slice(0, 16).replace('T', ' '))}${j.f8867.confirmed.note ? ' · ' + esc(j.f8867.confirmed.note) : ''}</p>` : '<small>Not reviewed yet for this year.</small>'}
       ${home && home.me && home.me.owner ? `<label class="chk"><input id="carry" type="checkbox"${j.f8867 && j.f8867.carry ? ' checked' : ''}> Keep last year's 8867 answers (agent saves them unchanged and flags them)</label>` : ''}

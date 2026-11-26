@@ -1,6 +1,6 @@
 // Stand-in Tax Platform for tests: runs MundoTaxAgent.gs with fake versions of the Tax Platform's own functions.
 const fs = require('fs'), vm = require('vm'), path = require('path');
-const src = fs.readFileSync(path.join(__dirname, 'MundoTaxAgent.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentDraft.gs'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, 'MundoTaxAgent.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentDraft.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentHub.gs'), 'utf8');
 function world(opts = {}) {
   const tables = {
     RETURNS: [{id: 'R1', clientId: 'C1', taxYear: 2025, returnType: '1040', stage: 'REVIEW', reviewStatus: 'SIGNED_OFF', consentStatus: 'GRANTED'},
@@ -15,7 +15,7 @@ function world(opts = {}) {
       {returnId: 'R1', form: '1040', line: '3a', lineLabel: 'Not approved line', sourceField: 'W-2 box 3', sourceValue: '777', proposedValue: 777, sourceDocumentId: 'DOC111111', preparerStatus: 'PROPOSED'},
     ],
   };
-  const sheets = {}, props = {}, events = [], claudeCalls = [];
+  const reads = {n: 0}; const sheets = {}, props = {}, events = [], claudeCalls = [];
   const sheetObj = name => {
     const data = sheets[name];
     return {
@@ -36,7 +36,7 @@ function world(opts = {}) {
   const google = opts.googleDenied ? {
     DocumentApp: {create: () => { throw new Error('You do not have permission to call DocumentApp.create'); }},
   } : {};
-  const ctxFor = t => t === 'TOK-EMP' ? {name: 'Cyars', email: 'cyars@x', tier: 'OWNER', scope: 'mine', allowed: ['C1', 'C2']}
+  const ctxFor = t => t === 'TOK-OWN' ? {name: 'Ciarne', email: 'c@x', tier: 'EMPLOYEE', scope: 'all', perms: ['logins'], allowed: []} : t === 'TOK-EMP' ? {name: 'Cyars', email: 'cyars@x', tier: 'OWNER', scope: 'mine', allowed: ['C1', 'C2']}
     : t === 'TOK-INT' ? {name: 'Issa', email: 'issa@x', tier: 'INTERN', scope: 'mine', allowed: ['C1']} : null;
   const g = {
     STAFF_CTX_: null, console,
@@ -44,7 +44,15 @@ function world(opts = {}) {
     staffLogout: () => {},
     staffSession_: t => { const c = ctxFor(t); if (!c) throw new Error('STAFF_SESSION_EXPIRED: Please sign in.'); return c; },
     staffTaxClientInScope_: (ctx, cid) => ctx.scope === 'all' || ctx.allowed.includes(cid),
-    rows_: n => tables[n].map(r => ({...r})),
+    rows_: n => { reads.n++; reads[n] = (reads[n] || 0) + 1; return tables[n].map(r => ({...r})); },
+    staff: [{Id: 'st-issa', Name: 'Issa Karali (intern)', Scope: 'jones,donley', Active: 'Y'}, {Id: 'st-own', Name: 'Ciarne', Scope: 'all', Active: 'Y'}],
+    links: [{taxClientId: 'C2', portalClientId: 'example-pat', status: 'ACTIVE'}],
+    clientLog: [], consents: [],
+    portalRows_: n => n === 'Staff' ? g.staff.map(x => ({...x})) : [],
+    portalUpdate_: (n, id, patch) => { const r = g.staff.find(x => x.Id === id); Object.assign(r, patch); return true; },
+    portalLinkFor_: cid => g.links.find(l => l.taxClientId === cid) || null,
+    portalClientLog_: (pid, actor, action, detail) => { g.clientLog.push({pid, actor, action, detail}); return {}; },
+    grantConsent: d => { g.consents.push(d); tables.RETURNS.find(r => r.id === d.returnId).consentStatus = 'GRANTED'; return {id: 'CON1'}; },
     find_: (n, k, v) => tables[n].find(r => r[k] === v),
     evaluateHandoff: id => { const b = []; const r = tables.RETURNS.find(x => x.id === id);
       if (r.consentStatus !== 'GRANTED') b.push('CONSENT_NOT_GRANTED'); if (opts.redFlag && id === 'R1') b.push('OPEN_RED_FLAGS');
@@ -73,7 +81,7 @@ function world(opts = {}) {
   };
   vm.createContext(g); vm.runInContext(src, g);
   const call = body => JSON.parse(g.doPost({postData: {contents: JSON.stringify(body)}}).body);
-  return {g, call, events, claudeCalls, sheets, made, tables};
+  return {g, call, events, claudeCalls, sheets, made, tables, reads};
 }
 
 module.exports = {world};

@@ -24,7 +24,7 @@
  */
 
 var MTA = {
-  VERSION: '1.1.0',
+  VERSION: '1.2.0',
   MAX_STEPS: 400,
   SHEET: 'MUNDO_AGENT_RUNS',
   HEADERS: ['id', 'returnId', 'clientId', 'startedBy', 'status', 'steps', 'done', 'transcript', 'note', 'createdAt', 'updatedAt',
@@ -74,9 +74,22 @@ function mtaRoute_(b) {
     var r = staffLogin(String(b.email || ''), String(b.pin || ''));
     return { ok: true, token: r.token, user: { name: r.user.name, email: r.user.email, tierLabel: r.user.tierLabel, allClients: r.user.allClients } };
   }
+  var restore = typeof mthMemoOn_ === 'function' ? mthMemoOn_() : function () {};   // v1.2: each sheet read once per request
+  try {
+    var out = mtaRouteIn_(a, b);
+    if (typeof mthAfterAction_ === 'function') mthAfterAction_(a, b, out);          // v1.2: live status to the client portal
+    return out;
+  } finally { restore(); }
+}
+
+function mtaRouteIn_(a, b) {
   var ctx = staffSession_(b.token);           // throws STAFF_SESSION_EXPIRED when the sign-in has run out
   STAFF_CTX_ = ctx;
   try {
+    if (a === 'home') return mthHome_(ctx);                                                          // v1.2
+    if (a === 'practice') return mthSetPractice_(ctx, String(b.clientId || ''), !!b.on);
+    if (a === 'assign') return mthAssign_(ctx, String(b.clientId || ''), String(b.staffId || ''), !!b.on);
+    if (a === 'consent') return mthConsent_(ctx, String(b.returnId || ''), String(b.how || ''));
     if (a === 'signout') { staffLogout(b.token); return { ok: true }; }
     if (a === 'returns') return { ok: true, returns: mtaReturns_(ctx) };
     if (a === 'load') return mtaLoad_(ctx, String(b.returnId || ''));

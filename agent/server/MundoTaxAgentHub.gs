@@ -1,0 +1,176 @@
+/**
+ * MundoTaxAgentHub.gs — Crispus Mundo Tax Agent v1.2 (Nov 26, 2026). Add-on file; install with
+ * MundoTaxAgent.gs and MundoTaxAgentDraft.gs.
+ *
+ *  - SPEED: while one agent request runs, each Google Sheet is read once (rows_, staffRows_, portalRows_,
+ *    andrewRows_ are remembered for that request only; any write clears the memory). One "home" call loads
+ *    everything the app's first screen needs.
+ *  - ORGANIZED LIST: returns grouped Ready / Needs something / Practice clients (TEST/fictional/sample names, or
+ *    marked practice by the owner), with who each client is assigned to.
+ *  - ASSIGN: the owner assigns a client to a team member (e.g. Issa). Uses the same per-login client list
+ *    (Staff "Scope" in the Client Portal) that the Tax Platform and portal already use, so it applies everywhere.
+ *  - CONSENT: the owner/preparer can record a client's AI-use consent through the Tax Platform's own grantConsent
+ *    (CONSENTS row + RETURNS.consentStatus + audit), with a note saying how it was obtained.
+ *  - PORTAL LIVE STATUS: agent milestones are written to the client's portal activity log (ClientLog) in plain,
+ *    client-safe words — never figures, flags or internal review notes.
+ */
+
+var MTH = {
+  READERS: ['rows_', 'staffRows_', 'portalRows_', 'andrewRows_'],
+  WRITERS: ['append_', 'upsert_', 'staffAppend_', 'staffUpdate_', 'portalInsert_', 'portalUpdate_'],
+  PRACTICE_NAME: /\b(test|fictional|sample|practice|demo)\b/i
+};
+
+/* ------------------------------------------------------------- speed: one read per sheet per request */
+
+/** Turns on per-request read memory. Returns a function that puts the original readers back. */
+function mthMemoOn_() {
+  var G = (function () { return this; })() || globalThis;
+  var saved = {}, cache = {};
+  var clear = function () { cache = {}; };
+  MTH.READERS.forEach(function (n) {
+    if (typeof G[n] !== 'function') return;
+    var orig = G[n]; saved[n] = orig;
+    G[n] = function (name) {
+      var k = n + ':' + name;
+      if (!(k in cache)) cache[k] = orig.apply(this, arguments);
+      var v = cache[k];
+      return Array.isArray(v) ? v.map(function (o) { if (!o || typeof o !== 'object') return o; var c = {}; for (var p in o) c[p] = o[p]; return c; }) : v;
+    };
+  });
+  MTH.WRITERS.forEach(function (n) {
+    if (typeof G[n] !== 'function') return;
+    var orig = G[n]; saved[n] = orig;
+    G[n] = function () { clear(); var r = orig.apply(this, arguments); clear(); return r; };
+  });
+  return function () { for (var n in saved) G[n] = saved[n]; };
+}
+
+/* ------------------------------------------------------------- who is signed in */
+
+function mthIsOwner_(ctx) {
+  var perms = ctx.perms || [];
+  return ctx.scope === 'all' && (perms.indexOf('logins') >= 0 || String(ctx.tier).toUpperCase() === 'OWNER');
+}
+function mthRequireOwner_(ctx) { if (!mthIsOwner_(ctx)) throw new Error('Only the firm owner can do that.'); }
+
+/* ------------------------------------------------------------- organized list */
+
+function mthLink_(clientId) { try { return portalLinkFor_(clientId); } catch (e) { return null; } }
+
+function mthPractice_(clientId, name) {
+  var p = String(PropertiesService.getScriptProperties().getProperty('MTA_PRACTICE_' + clientId) || '');
+  if (p === 'Y') return true;
+  if (p === 'N') return false;
+  return MTH.PRACTICE_NAME.test(String(name || ''));
+}
+
+function mthTeam_() {
+  var staff = []; try { staff = portalRows_('Staff'); } catch (e) { return []; }
+  return staff.filter(function (s) { return s.Active !== 'N'; }).map(function (s) {
+    var sc = String(s.Scope || 'all').trim();
+    return { id: String(s.Id), name: String(s.Name || ''), all: !sc || sc === 'all', scope: (!sc || sc === 'all') ? [] : sc.split(',').map(function (x) { return x.trim(); }).filter(String) };
+  });
+}
+
+/** Plain-words next step for a return card. */
+function mthNext_(mode, ready, blockers) {
+  if (ready) return mode === 'DRAFT' ? 'Ready: open SuccessTax, press Start in the CM panel. The agent drafts and you review.' : 'Ready: open SuccessTax, press Start in the CM panel.';
+  var b = (blockers || []).join(' ');
+  if (/7216|consent/i.test(b)) return 'Needs the client\'s AI-use consent on file.';
+  if (/signed off/i.test(b) && mode !== 'DRAFT') return 'Not signed off yet: use Draft prep instead, or finish the review.';
+  return 'Finish the items listed, then refresh.';
+}
+
+function mthHome_(ctx) {
+  var team = mthTeam_();
+  var returns = mtaReturns_(ctx).map(function (r) {
+    var ret = find_('RETURNS', 'id', r.returnId) || {};
+    var link = mthLink_(ret.clientId);
+    var pid = link ? String(link.portalClientId) : '';
+    r.clientId = ret.clientId;
+    r.portalClientId = pid;
+    r.practice = mthPractice_(ret.clientId, r.client);
+    r.consent = String(ret.consentStatus || '').toUpperCase() || 'NONE';
+    r.assigned = team.filter(function (t) { return t.all || (pid && t.scope.indexOf(pid) >= 0); }).map(function (t) { return { id: t.id, name: t.name, all: t.all }; });
+    r.next = mthNext_(r.mode, r.ready, r.blockers);
+    return r;
+  });
+  var dup = {};
+  returns.forEach(function (r) { var k = r.client + '|' + r.taxYear + '|' + r.returnType; dup[k] = (dup[k] || 0) + 1; });
+  returns.forEach(function (r) { if (dup[r.client + '|' + r.taxYear + '|' + r.returnType] > 1) r.duplicate = true; });
+  var owner = mthIsOwner_(ctx);
+  return { ok: true, version: MTA.VERSION, at: new Date().toISOString(),
+    me: { name: ctx.name, owner: owner, intern: String(ctx.tier).toUpperCase() === 'INTERN' },
+    returns: returns, runs: mtaRuns_(ctx),
+    team: owner ? team.filter(function (t) { return !t.all; }).map(function (t) { return { id: t.id, name: t.name }; }) : [] };
+}
+
+/* ------------------------------------------------------------- owner actions */
+
+function mthSetPractice_(ctx, clientId, on) {
+  mthRequireOwner_(ctx);
+  if (!find_('CLIENTS', 'id', clientId)) throw new Error('Client not found.');
+  PropertiesService.getScriptProperties().setProperty('MTA_PRACTICE_' + clientId, on ? 'Y' : 'N');
+  securityEvent_('MUNDO_AGENT_PRACTICE', 'SUCCESS', 'LOW', { details: { clientId: clientId, practice: !!on } });
+  return { ok: true, practice: !!on };
+}
+
+/** Assign / unassign a client to a team member (adds/removes the client's portal ID in that login's Scope). */
+function mthAssign_(ctx, clientId, staffId, on) {
+  mthRequireOwner_(ctx);
+  var link = mthLink_(clientId);
+  if (!link) throw new Error('This client is not linked to a client portal file yet, so it cannot be assigned. Link it in the portal first.');
+  var pid = String(link.portalClientId);
+  var st = portalRows_('Staff').filter(function (s) { return String(s.Id) === String(staffId); })[0];
+  if (!st) throw new Error('Team member not found.');
+  var sc = String(st.Scope || 'all').trim();
+  if (!sc || sc === 'all') throw new Error(st.Name + ' already sees every client.');
+  var list = sc.split(',').map(function (x) { return x.trim(); }).filter(String);
+  var has = list.indexOf(pid) >= 0;
+  if (on && !has) list.push(pid);
+  if (!on && has) list = list.filter(function (x) { return x !== pid; });
+  portalUpdate_('Staff', st.Id, { Scope: list.join(',') });
+  securityEvent_('MUNDO_AGENT_ASSIGN', 'SUCCESS', 'MEDIUM', { details: { clientId: clientId, staffId: staffId, assigned: !!on } });
+  return { ok: true, assigned: !!on, staff: st.Name };
+}
+
+/** Record the client's AI-use consent through the Tax Platform's own grantConsent (keeps CONSENTS + audit trail). */
+function mthConsent_(ctx, returnId, how) {
+  mtaCanRun_(ctx);
+  var ret = find_('RETURNS', 'id', returnId);
+  if (!ret || !staffTaxClientInScope_(ctx, ret.clientId)) throw new Error('That client is not assigned to you.');
+  var note = String(how || '').replace(/[<>]/g, '').trim().slice(0, 300);
+  if (note.length < 5) throw new Error('Say how the client gave consent (for the record).');
+  var c = grantConsent({ clientId: ret.clientId, returnId: returnId, consentType: 'AI_PROCESSING', recipient: 'Crispus Mundo Tax Agent',
+    purpose: 'IRC 7216 AI-assisted preparation. Recorded by ' + ctx.name + ' via Tax Agent: ' + note });
+  securityEvent_('MUNDO_AGENT_CONSENT_RECORDED', 'SUCCESS', 'MEDIUM', { returnId: returnId, details: { consentId: c && c.id } });
+  return { ok: true, consentId: c && c.id };
+}
+
+/* ------------------------------------------------------------- live status to the client portal */
+
+/** Client-safe milestone in the client's portal activity log. Never figures, flags or review notes. */
+function mthPortalStatus_(clientId, action, detail) {
+  try {
+    var link = mthLink_(clientId);
+    if (!link || typeof portalClientLog_ !== 'function') return false;
+    return !!portalClientLog_(link.portalClientId, 'Crispus Mundo Tax', action, detail, '');
+  } catch (e) { return false; }
+}
+
+function mthAfterAction_(a, b, out) {
+  if (!out || !out.ok) return;
+  try {
+    if (a === 'start') {
+      var ret = find_('RETURNS', 'id', String(b.returnId || ''));
+      if (ret) mthPortalStatus_(ret.clientId, 'Return in preparation', 'Your ' + ret.taxYear + ' return is being prepared. Your preparer will review it before anything is filed.');
+    }
+    if (a === 'step' && (out.status === 'DRAFT_READY' || out.status === 'READY_FOR_REVIEW')) {
+      var run = mtaRun_(String(b.runId || ''));
+      var r2 = find_('RETURNS', 'id', run.returnId);
+      mthPortalStatus_(run.clientId, 'Return ready for preparer review', 'Your ' + (r2 ? r2.taxYear : '') + ' return has been prepared and is now with your preparer for review. ' +
+        'Nothing has been filed. If we need anything from you, you will get a message.');
+    }
+  } catch (e) {}
+}

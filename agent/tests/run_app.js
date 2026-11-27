@@ -2,7 +2,7 @@
 const {chromium, devices} = require('playwright'); const path = require('path'); const fs = require('fs'); const {world} = require('../server/harness');
 (async () => {
   const W = world({replies: Array(5).fill({action: 'wait'})});
-  const b = await chromium.launch(); const ctx = await b.newContext({...devices['Pixel 7']});
+  const b = await chromium.launch(process.env.CHROME ? {executablePath: process.env.CHROME} : {}); const ctx = await b.newContext({...devices['Pixel 7']});
   const root = path.resolve(__dirname, '..');
   await ctx.route('https://agent.test/**', r => { const p = new URL(r.request().url()).pathname.replace(/^\/$/, '/index.html'); const f = path.join(root, p);
     const type = f.endsWith('.js') ? 'application/javascript' : f.endsWith('.png') ? 'image/png' : f.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html';

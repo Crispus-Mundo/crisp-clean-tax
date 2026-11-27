@@ -3,7 +3,7 @@ const {chromium, devices} = require('playwright'); const path = require('path');
 (async () => {
   const W = world(); W.tables.CLIENTS.find(c => c.id === 'C2').email = 'pat@example.com';
   W.tables.ENTRIES.push({returnId: 'R2', form: '1040', line: '1a', lineLabel: 'Wages', sourceField: 'W-2 box 1', sourceValue: '41000.25', sourceDocumentId: 'DW', preparerStatus: 'PROPOSED'});
-  const b = await chromium.launch(); const ctx = await b.newContext({...devices['Pixel 7']});
+  const b = await chromium.launch(process.env.CHROME ? {executablePath: process.env.CHROME} : {}); const ctx = await b.newContext({...devices['Pixel 7']});
   const root = path.resolve(__dirname, '..');
   await ctx.route('https://agent.test/**', r => { const p = new URL(r.request().url()).pathname.replace(/^\/$/, '/index.html'); const f = path.join(root, p);
     const type = f.endsWith('.js') ? 'application/javascript' : f.endsWith('.png') ? 'image/png' : f.endsWith('.webmanifest') ? 'application/manifest+json' : 'text/html';

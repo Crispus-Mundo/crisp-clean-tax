@@ -1,4 +1,4 @@
-// Crispus Mundo Tax Agent — phone & computer app (v1.3.2). Talks only to your Tax Platform (Apps Script, your Google account).
+// Crispus Mundo Tax Agent — phone & computer app (v1.3.3). Talks only to your Tax Platform (Apps Script, your Google account).
 // If this script and the page don't match (an old saved copy), reload once to get the matching pair.
 if (!document.getElementById('sheet') && !sessionStorage.getItem('mtaReloaded')) { sessionStorage.setItem('mtaReloaded', '1'); location.reload(); }
 // Never fail silently: any script error shows on screen.
@@ -204,6 +204,14 @@ function draftView(r) {
 
 /* ---------- install + start ---------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// v1.3.2: stay current. When the app is opened or brought back to the front, check whether a newer version is published; if so, reload into it.
+const APP_V = '1.3.3';
+async function checkUpdate() {
+  try { const t = await (await fetch('index.html?u=' + Date.now(), {cache: 'no-store'})).text(); const m = t.match(/app\.js\?v=([\d.]+)/);
+    if (m && m[1] !== APP_V && sessionStorage.getItem('mtaUpd') !== m[1]) { sessionStorage.setItem('mtaUpd', m[1]); msg('Updating the app to ' + m[1] + '…');
+      try { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); } catch (_) {} location.reload(); } } catch (_) {}
+}
+checkUpdate(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 let promptEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptEvt = e;
   $('install').innerHTML = '<button id="inst">Install this app on this device</button>'; $('inst').onclick = () => promptEvt.prompt(); });

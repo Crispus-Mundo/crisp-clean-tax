@@ -72,6 +72,10 @@ MTD.SYSTEM =
   'open the 8867 screen and press its Save to keep the answers SuccessTax carried from last year, unchanged; then flag (category REVIEW) ' +
   '"8867 answers carried from prior year — preparer confirms". Otherwise leave 8867 alone and flag it. When every document is done and ' +
   'flags are written: finished.\n' +
+  'TAX_RULES: official figures for TAX_YEAR (standard deduction, EIC maximums and investment income limit, child tax credit, mileage) with their IRS ' +
+  'source. Use them ONLY to check the return: if the refund meter or a form shows something inconsistent with them (e.g. EIC above the maximum for ' +
+  'the number of children, a standard deduction that does not match the filing status, mileage at another rate), flag it (category REVIEW) naming ' +
+  'the rule and its value. Never type a TAX_RULES value into a field.\n' +
   'SUCCESSTAX RULES: never use the browser Back button, Refresh or re-type the URL — it logs the session out; move only with SuccessTax\'s own ' +
   'buttons/menus (Close Return, Clients, tabs). Only one person in a return at a time.\n' +
   'Reply with ONE JSON object only: {"thought":"short reason","action":"click|type|select|check|scroll|wait|mark_done|flag|ask_preparer|finished",' +

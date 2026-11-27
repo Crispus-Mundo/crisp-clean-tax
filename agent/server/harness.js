@@ -1,6 +1,6 @@
 // Stand-in Tax Platform for tests: runs MundoTaxAgent.gs with fake versions of the Tax Platform's own functions.
 const fs = require('fs'), vm = require('vm'), path = require('path');
-const src = fs.readFileSync(path.join(__dirname, 'MundoTaxAgent.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentDraft.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentHub.gs'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, 'MundoTaxAgent.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentDraft.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentHub.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'MundoTaxAgentRules.gs'), 'utf8');
 function world(opts = {}) {
   const tables = {
     RETURNS: [{id: 'R1', clientId: 'C1', taxYear: 2025, returnType: '1040', stage: 'REVIEW', reviewStatus: 'SIGNED_OFF', consentStatus: 'GRANTED'},

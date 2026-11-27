@@ -1,4 +1,4 @@
-// Crispus Mundo Tax Agent — phone & computer app (v1.3.3). Talks only to your Tax Platform (Apps Script, your Google account).
+// Crispus Mundo Tax Agent — phone & computer app (v1.4.0). Talks only to your Tax Platform (Apps Script, your Google account).
 // If this script and the page don't match (an old saved copy), reload once to get the matching pair.
 if (!document.getElementById('sheet') && !sessionStorage.getItem('mtaReloaded')) { sessionStorage.setItem('mtaReloaded', '1'); location.reload(); }
 // Never fail silently: any script error shows on screen.
@@ -77,6 +77,30 @@ function draw() {
   document.querySelectorAll('[data-run]').forEach(d => d.onclick = () => runView(d.dataset.run).catch(e => msg(e.message, true)));
   paint();
 }
+
+/* ---------- tax rules library (v1.4) ---------- */
+async function rulesView(j) {
+  $('sheet').classList.add('on');
+  if (!j) { $('sheetBody').innerHTML = '<div class="skel"></div><div class="skel short"></div>'; j = await api('rules', {}, 'Loading tax rules…'); }
+  const when = x => esc(String(x || '').slice(0, 16).replace('T', ' '));
+  const money = (k, v) => /mileage/.test(k) ? esc(v) + '¢/mile' : /^-?\d/.test(v) ? '$' + Number(v).toLocaleString() : esc(v);
+  const years = [...new Set(j.active.map(r => r.taxYear))].sort((a, b) => b - a);
+  const lc = j.lastCheck;
+  $('sheetBody').innerHTML = `<h2>Tax rules library</h2>
+    <p class="muted"><small>Official figures the agent uses to <b>check</b> a draft (it never types them in). IRS changes apply automatically and you get an email afterwards; other sources wait for your approval.</small></p>
+    <p>${j.weekly ? '✓ Weekly IRS check is on (Mondays)' : '<span class="warn">Weekly IRS check is not switched on yet.</span>'}${lc ? `<br><small class="muted">Last check ${when(lc.at)} · ${lc.changes} change(s)</small>` : ''}</p>
+    ${j.owner ? '<button id="rcNow" class="ghost">Check IRS pages now</button>' : ''}
+    ${j.ran ? `<div class="box"><small>${(j.ran.notes || [j.ran.error]).map(esc).join('<br>')}</small></div>` : ''}
+    ${j.pending.length ? '<h4>Waiting for your approval</h4><ul class="rlist">' + j.pending.map(r => `<li class="rline"><span class="grow"><b>${esc(r.taxYear)}</b> ${esc(r.label)}: <b>${money(r.key, r.value)}</b><br><small class="muted">“${esc(r.quote)}” · <a href="${esc(r.source)}" target="_blank" rel="noopener">source</a></small></span>${j.owner ? `<button class="ghost sm" data-ok="${esc(r.id)}">Approve</button> <button class="ghost sm" data-no="${esc(r.id)}">Reject</button>` : ''}</li>`).join('') + '</ul>' : ''}
+    <h4>Recent changes</h4>${j.changes.length ? '<ul class="rlist">' + j.changes.map(c => `<li class="rline"><span class="grow"><b>${esc(c.taxYear)}</b> ${esc(c.label)}: ${c.oldValue ? money(c.key, c.oldValue) + ' → ' : ''}<b>${money(c.key, c.newValue)}</b><br><small class="muted">${when(c.at)} · ${esc(String(c.status).toLowerCase())} · ${esc(c.by)}${c.source ? ` · <a href="${esc(c.source)}" target="_blank" rel="noopener">source</a>` : ''}</small></span></li>`).join('') + '</ul>' : '<p class="muted"><small>No changes yet.</small></p>'}
+    <h4>Rules in use</h4>${years.map((y, i) => `<details${i === 0 ? ' open' : ''}><summary>Tax year ${esc(y)}</summary><ul class="rlist">${j.active.filter(r => r.taxYear === y).map(r => `<li class="rline"><span class="grow">${esc(r.label)}: <b>${money(r.key, r.value)}</b><br><small class="muted"><a href="${esc(r.source)}" target="_blank" rel="noopener">source</a> · ${esc(r.by)}</small></span>${j.owner && /weekly|check now/i.test(r.by) ? `<button class="ghost sm" data-undo="${esc(r.id)}">Undo</button>` : ''}</li>`).join('')}</ul></details>`).join('')}`;
+  const act = async (id, what, t) => { try { await rulesView(await api('ruleDecide', {id, what}, t)); msg('Saved.'); } catch (e) { msg(e.message, true); } };
+  document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => act(b.dataset.ok, 'approve', 'Approving…'));
+  document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => act(b.dataset.no, 'reject', 'Rejecting…'));
+  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { if (confirm('Undo this change and go back to the previous value?')) act(b.dataset.undo, 'undo', 'Undoing…'); });
+  if ($('rcNow')) $('rcNow').onclick = async () => { try { await rulesView(await api('rulesCheck', {}, 'Reading the IRS pages — this can take a minute…')); } catch (e) { msg(e.message, true); } };
+}
+$('rulesBtn').onclick = () => rulesView().catch(e => msg(e.message, true));
 
 /* ---------- review & sign off (v1.3.2) — same Crispus Mundo review rules, inside this app ---------- */
 async function reviewView(id) {
@@ -205,7 +229,7 @@ function draftView(r) {
 /* ---------- install + start ---------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 // v1.3.2: stay current. When the app is opened or brought back to the front, check whether a newer version is published; if so, reload into it.
-const APP_V = '1.3.3';
+const APP_V = '1.4.0';
 async function checkUpdate() {
   try { const t = await (await fetch('index.html?u=' + Date.now(), {cache: 'no-store'})).text(); const m = t.match(/app\.js\?v=([\d.]+)/);
     if (m && m[1] !== APP_V && sessionStorage.getItem('mtaUpd') !== m[1]) { sessionStorage.setItem('mtaUpd', m[1]); msg('Updating the app to ' + m[1] + '…');

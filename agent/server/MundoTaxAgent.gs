@@ -24,7 +24,7 @@
  */
 
 var MTA = {
-  VERSION: '1.3.2',
+  VERSION: '1.4.0',
   MAX_STEPS: 400,
   SHEET: 'MUNDO_AGENT_RUNS',
   HEADERS: ['id', 'returnId', 'clientId', 'startedBy', 'status', 'steps', 'done', 'transcript', 'note', 'createdAt', 'updatedAt',
@@ -105,6 +105,9 @@ function mtaRouteIn_(a, b) {
     if (a === 'balanceNotice') return mtdBalance_(ctx, b);
     if (a === 'returnPdf') return mthReturnPdf_(ctx, b);
     if (a === 'carry8867') return mthSet8867_(ctx, String(b.returnId || ''), !!b.on);
+    if (a === 'rules') return mtrView_(ctx);                                                                   // v1.4 Tax Rules Library
+    if (a === 'rulesCheck') { mtrOwner_(ctx); var rc = mtrCheckAll_('check now by ' + (ctx.name || 'owner')); var rv = mtrView_(ctx); rv.ran = rc; return rv; }
+    if (a === 'ruleDecide') return mtrDecide_(ctx, String(b.id || ''), String(b.what || ''));
     if (/^review(Get|Check|Mark|Sign)$/.test(a)) return mthReview_(ctx, a, b);                                    // v1.3.2
     if (a === 'confirm8867') return mthConfirm8867_(ctx, String(b.returnId || ''), String(b.note || ''));                                              // v1.3
     throw new Error('Unknown request.');
@@ -415,6 +418,7 @@ function mtaStep_(ctx, runId, observation, lastResult) {
   var prompt = draft ? JSON.stringify({
     CLIENT: client, SPOUSE: mtdSpouse_(mtdClient_(run.clientId)), TAX_YEAR: g.ret.taxYear, RESIDENCY: residency, SCHOOL_DISTRICT: school,
     CARRY_8867: typeof mth8867_ === 'function' ? mth8867_(run.returnId).carry : false,
+    TAX_RULES: typeof mtrForYear_ === 'function' ? mtrForYear_(g.ret.taxYear) : {},
     CURRENT_YEAR_LINES: { documents_still_to_enter: todo, documents_done: run.done },
     ROLL_FORWARD_ITEMS_SEEN: run.rollForward, FLAGS_SO_FAR: (run.flags || []).map(function (f) { return f.text; }),
     RECENT_STEPS: run.transcript.slice(-12), LAST_RESULT: cgRedact_(lastResult).text.slice(0, 800), PAGE: obs

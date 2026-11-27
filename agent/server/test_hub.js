@@ -114,6 +114,34 @@ check('no portal log for unlinked client', (() => { const n = w.g.clientLog.leng
   check('review link uses the live address', /AKfycbwfNy.*\/exec\?view=review&ret=R2/.test(w7.call({action: 'load', token: 'TOK-OWN', returnId: 'R2'}).reviewUrl));
 }
 
+// v1.3.2: review & sign off inside the app
+{
+  const w8 = world();
+  const g = w8.g, seen = [];
+  const role = () => (g.STAFF_CTX_ || {}).role;
+  const need = rs => { if (rs.indexOf(role()) === -1) throw new Error('Insufficient role.'); return g.STAFF_CTX_; };
+  g.andrewCanReview_ = u => u.role === 'REVIEWER' || !!(u.staff && (u.perms || []).indexOf('review') > -1 && u.tier === 'EMPLOYEE');
+  g.andrewGetReturn = id => { need(['ADMIN', 'PREPARER', 'REVIEWER']); return {ret: {taxYear: 2025, reviewStatus: 'PENDING'}, client: {displayName: 'Warren Mitchell'}, lines: [{id: 'E1', form: '1040', line: '1a', value: '100', review: 'NOT_REVIEWED'}], checklist: [{key: 'k1', label: 'Identity', state: ''}], handoffBlockers: [], gate: ['1 line(s) not ticked "reviewed"'], signoff: {state: 'NONE'}, me: {email: g.STAFF_CTX_.email, credOk: true}}; };
+  g.andrewSetCheck = (id, k, st) => { need(['ADMIN', 'REVIEWER']); seen.push('chk:' + k + ':' + st); };
+  g.andrewMarkLine = (id, e, st) => { need(['ADMIN', 'REVIEWER']); seen.push('mark:' + e + ':' + st); };
+  g.seasonSignOff = id => { const u = need(['ADMIN', 'REVIEWER']); seen.push('sign:' + u.email); return {ok: true}; };
+  g.audit_ = (a) => seen.push('audit:' + a);
+  const sess0 = g.staffSession_; let rev = false;
+  g.staffSession_ = t => Object.assign({}, sess0(t), {role: 'PREPARER', staff: true}, rev && t === 'TOK-OWN' ? {perms: ['logins', 'review']} : {});
+  const own = w8.call({action: 'reviewGet', token: 'TOK-OWN', returnId: 'R2'});
+  check('reviewGet works with the PIN login', own.ok && own.review.client === 'Warren Mitchell' && own.review.lines.length === 1, own);
+  check('owner without review permission cannot tick lines', /not set up as a reviewer/.test(w8.call({action: 'reviewMark', token: 'TOK-OWN', returnId: 'R2', entryId: 'E1', status: 'REVIEWED'}).error));
+  rev = true;
+  check('reviewer login: canReview true', w8.call({action: 'reviewGet', token: 'TOK-OWN', returnId: 'R2'}).review.canReview === true);
+  check('reviewer ticks a line', w8.call({action: 'reviewMark', token: 'TOK-OWN', returnId: 'R2', entryId: 'E1', status: 'REVIEWED'}).ok && seen.includes('mark:E1:REVIEWED'));
+  check('reviewer ticks a checklist item', w8.call({action: 'reviewCheck', token: 'TOK-OWN', returnId: 'R2', itemKey: 'k1', state: 'DONE'}).ok && seen.includes('chk:k1:DONE'));
+  check('sign-off runs through seasonSignOff with her email + audit', w8.call({action: 'reviewSign', token: 'TOK-OWN', returnId: 'R2'}).ok && seen.includes('sign:c@x') && seen.includes('audit:REVIEW_SIGNOFF_VIA_AGENT_APP'), seen);
+  check('reviewer role does not leak after the call', g.STAFF_CTX_ === null);
+  g.seasonSignOff = () => { need(['ADMIN', 'REVIEWER']); throw new Error('Cannot sign off: Credential: expired'); };
+  check('sign-off gate refusal is passed through', /Credential/.test(w8.call({action: 'reviewSign', token: 'TOK-OWN', returnId: 'R2'}).error));
+  check('intern cannot sign off', /not set up as a reviewer/.test(w8.call({action: 'reviewSign', token: 'TOK-INT', returnId: 'R1'}).error));
+}
+
 console.log('PASS', pass.length, '\n ' + pass.join('\n '));
 console.log('FAIL', fail.length, '\n ' + fail.join('\n '));
 process.exit(fail.length ? 1 : 0);

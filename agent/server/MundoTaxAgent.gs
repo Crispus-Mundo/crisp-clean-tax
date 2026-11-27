@@ -24,7 +24,7 @@
  */
 
 var MTA = {
-  VERSION: '1.3.0',
+  VERSION: '1.3.2',
   MAX_STEPS: 400,
   SHEET: 'MUNDO_AGENT_RUNS',
   HEADERS: ['id', 'returnId', 'clientId', 'startedBy', 'status', 'steps', 'done', 'transcript', 'note', 'createdAt', 'updatedAt',
@@ -105,6 +105,7 @@ function mtaRouteIn_(a, b) {
     if (a === 'balanceNotice') return mtdBalance_(ctx, b);
     if (a === 'returnPdf') return mthReturnPdf_(ctx, b);
     if (a === 'carry8867') return mthSet8867_(ctx, String(b.returnId || ''), !!b.on);
+    if (/^review(Get|Check|Mark|Sign)$/.test(a)) return mthReview_(ctx, a, b);                                    // v1.3.2
     if (a === 'confirm8867') return mthConfirm8867_(ctx, String(b.returnId || ''), String(b.note || ''));                                              // v1.3
     throw new Error('Unknown request.');
   } finally {

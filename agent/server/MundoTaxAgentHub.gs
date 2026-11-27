@@ -318,3 +318,39 @@ function mthDupReport() {
   Logger.log(JSON.stringify(out));
   return out;
 }
+
+/* ===================================================================== v1.3.2
+ * Review & sign off INSIDE the agent app (fixes the blank page on phones that
+ * open script.google.com under a different Google account).
+ * Uses the Crispus Mundo review functions unchanged. Only a staff login the
+ * platform already treats as a reviewer (andrewCanReview_: 'review' permission,
+ * EMPLOYEE tier) may use the write actions; for that one call it is presented to
+ * requireRole_ as REVIEWER. andrewSignGate_ still runs with the login's email,
+ * so the credential check, separation of duties, every-line-reviewed rule, the
+ * checklist and the ANDREW_SIGNOFFS audit row all still apply. Nothing is skipped.
+ * ===================================================================== */
+function mthReview_(ctx, a, b) {
+  var returnId = String(b.returnId || '');
+  if (!returnId) throw new Error('Pick a return first.');
+  if (a === 'reviewGet') {
+    var j = andrewGetReturn(returnId);
+    return { ok: true, review: {
+      client: (j.client && (j.client.displayName || j.client.name)) || '', taxYear: j.ret && j.ret.taxYear, reviewStatus: j.ret && j.ret.reviewStatus,
+      lines: (j.lines || []).map(function (l) { return { id: l.id, form: l.form, schedule: l.schedule, line: l.line, label: l.label, value: l.value, docName: l.docName, docUrl: l.docUrl, box: l.box, link: l.link, preparerStatus: l.preparerStatus, review: l.review, reviewedBy: l.reviewedBy }; }),
+      checklist: j.checklist || [], blockers: j.handoffBlockers || [], gate: j.gate || [], signoff: j.signoff || { state: 'NONE' },
+      me: j.me || {}, canReview: andrewCanReview_(ctx) } };
+  }
+  if (!andrewCanReview_(ctx)) throw new Error('Your login is not set up as a reviewer. Only a reviewer can tick lines or sign off.');
+  var prev = STAFF_CTX_;
+  STAFF_CTX_ = Object.assign({}, ctx, { role: 'REVIEWER' });   // this call only; restored below
+  try {
+    if (a === 'reviewCheck') { andrewSetCheck(returnId, String(b.itemKey || ''), String(b.state || ''), String(b.note || '')); return { ok: true }; }
+    if (a === 'reviewMark') { andrewMarkLine(returnId, String(b.entryId || ''), String(b.status || ''), String(b.note || '')); return { ok: true }; }
+    if (a === 'reviewSign') {
+      var res = seasonSignOff(returnId);
+      try { audit_('REVIEW_SIGNOFF_VIA_AGENT_APP', 'RETURNS', returnId, { by: ctx.email, staff: ctx.name }); } catch (e) {}
+      return { ok: true, result: res || null };
+    }
+    throw new Error('Unknown review request.');
+  } finally { STAFF_CTX_ = prev; }
+}

@@ -1,4 +1,4 @@
-// Crispus Mundo Tax Agent — phone & computer app (v1.3.1). Talks only to your Tax Platform (Apps Script, your Google account).
+// Crispus Mundo Tax Agent — phone & computer app (v1.3.2). Talks only to your Tax Platform (Apps Script, your Google account).
 // If this script and the page don't match (an old saved copy), reload once to get the matching pair.
 if (!document.getElementById('sheet') && !sessionStorage.getItem('mtaReloaded')) { sessionStorage.setItem('mtaReloaded', '1'); location.reload(); }
 // Never fail silently: any script error shows on screen.
@@ -78,6 +78,34 @@ function draw() {
   paint();
 }
 
+/* ---------- review & sign off (v1.3.2) — same Crispus Mundo review rules, inside this app ---------- */
+async function reviewView(id) {
+  $('sheetBody').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel short"></div>';
+  const v = (await api('reviewGet', {returnId: id}, 'Opening the review…')).review;
+  const so = v.signoff || {}, done = so.state === 'CURRENT';
+  const lineRow = l => `<li class="rline"><span class="grow"><b>${esc([l.form, l.schedule, l.line].filter(Boolean).join(' '))}</b> ${esc(l.label || '')}: <b>${esc(l.value)}</b>
+      <br><small class="muted">${l.docName ? (l.docUrl ? `<a href="${esc(l.docUrl)}" target="_blank" rel="noopener">${esc(l.docName)}</a>` : esc(l.docName)) + (l.box ? ' · box ' + esc(l.box) : '') : 'No source document linked'}</small></span>
+      ${l.review === 'REVIEWED' ? '<span class="pill okp">✓ reviewed</span>' : v.canReview ? `<button class="ghost sm" data-mark="${esc(l.id)}">Tick reviewed</button>` : `<span class="pill">${esc(String(l.review || 'not reviewed').toLowerCase().replace(/_/g, ' '))}</span>`}</li>`;
+  const chkRow = c => `<li class="rline"><span class="grow">${esc(c.label)}${c.note ? `<br><small class="muted">${esc(c.note)}</small>` : ''}</span>
+      ${c.state === 'DONE' ? '<span class="pill okp">✓ done</span>' : c.state === 'NA' ? '<span class="pill">n/a</span>' : v.canReview ? `<button class="ghost sm" data-chk="${esc(c.key)}">Done</button> <button class="ghost sm" data-na="${esc(c.key)}">N/A</button>` : ''}</li>`;
+  const toDo = (v.gate || []).concat(v.blockers || []).filter((x, i, a) => a.indexOf(x) === i);
+  $('sheetBody').innerHTML = `<button id="revBack" class="ghost sm">‹ Back</button>
+    <h2>Review &amp; sign off <small>${esc(v.client)} ${esc(v.taxYear)}</small></h2>
+    <p class="${done ? 'ok' : 'warn'}"><b>${done ? '✓ Signed off' + (so.by ? ' by ' + esc(so.by) : '') + (so.at ? ' · ' + esc(String(so.at).slice(0, 16).replace('T', ' ')) : '') : so.state === 'STALE' ? 'Signed off, but ' + so.changedLines + ' line(s) changed since — sign off again' : 'Not signed off yet'}</b></p>
+    ${v.me && v.me.credOk === false ? `<p class="bad"><small>Your reviewer credential: ${esc(v.me.credReason || 'not on file')}</small></p>` : ''}
+    ${v.canReview ? '' : '<p class="bad"><small>Your login can look but not sign off. A reviewer has to do it.</small></p>'}
+    <h4>Lines (${(v.lines || []).length})</h4><ul class="rlist">${(v.lines || []).map(lineRow).join('') || '<li class="muted">No lines on this return yet. The figures have to be in the Tax Platform before it can be signed off.</li>'}</ul>
+    <h4>Reviewer checklist</h4><ul class="rlist">${(v.checklist || []).map(chkRow).join('')}</ul>
+    ${toDo.length ? '<h4>Still needed before sign-off</h4><ul class="todo">' + toDo.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}
+    ${v.canReview && !done ? `<button id="signGo"${toDo.length ? ' disabled' : ''}>${toDo.length ? 'Finish the items above to sign off' : 'Sign off this return'}</button>` : ''}`;
+  $('revBack').onclick = () => ret(id).catch(e => msg(e.message, true));
+  document.querySelectorAll('[data-mark]').forEach(b => b.onclick = async () => { try { await api('reviewMark', {returnId: id, entryId: b.dataset.mark, status: 'REVIEWED'}, 'Saving…'); await reviewView(id); } catch (e) { msg(e.message, true); } });
+  document.querySelectorAll('[data-chk]').forEach(b => b.onclick = async () => { try { await api('reviewCheck', {returnId: id, itemKey: b.dataset.chk, state: 'DONE'}, 'Saving…'); await reviewView(id); } catch (e) { msg(e.message, true); } });
+  document.querySelectorAll('[data-na]').forEach(b => b.onclick = async () => { const note = prompt('Why does this item not apply?'); if (!note) return; try { await api('reviewCheck', {returnId: id, itemKey: b.dataset.na, state: 'NA', note}, 'Saving…'); await reviewView(id); } catch (e) { msg(e.message, true); } });
+  if ($('signGo')) $('signGo').onclick = async () => { if (!confirm('Sign off ' + v.client + ' ' + v.taxYear + ' as the reviewer? This is recorded under your name and credential.')) return;
+    try { await api('reviewSign', {returnId: id}, 'Signing off…'); msg('Signed off.'); await load(); await reviewView(id); } catch (e) { msg(e.message, true); } };
+}
+
 /* ---------- one return ---------- */
 async function ret(id) {
   openId = id; draw();
@@ -92,8 +120,8 @@ async function ret(id) {
     ${j.ready ? '' : '<ul class="todo">' + j.blockers.map(b => `<li>${esc(b)}</li>`).join('') + '</ul>'}
     ${r.duplicate ? `<div class="box ${r.duplicate === 'same' ? '' : 'okbox'}"><b>Duplicate check</b><p>${esc(r.dupNote)}</p><small>${(r.dupDetail || []).map(esc).join('<br>')}</small>
       ${r.dupKeep ? `<p><small>${r.dupKeep === id ? '✓ This is the one to keep (it has the most work, or is the older one).' : 'Keep the other one; this one can be removed in the Tax Platform.'}</small></p>` : ''}</div>` : ''}
-    <a class="btnlink" href="${esc(SERVER + '?view=review&ret=' + encodeURIComponent(id))}" target="_blank" rel="noopener">Open in Crispus Mundo review to sign off ›</a>
-    <small class="muted">If it says "unable to open the file", your phone opened it with a different Google account: tap ⋮ → Open in Chrome, or switch to crispcleaninc.</small>
+    <button id="revGo" class="btnlink">Review &amp; sign off here ›</button>
+    <small class="muted">Works on your phone with your PIN login. On a computer you can also <a href="${esc(SERVER + '?view=review&ret=' + encodeURIComponent(id))}" target="_blank" rel="noopener">open the full Crispus Mundo review</a>.</small>
     <div class="box"><b>Form 8867 (due diligence)</b>
       ${j.f8867 && j.f8867.confirmed ? `<p class="ok">✓ You reviewed it · ${esc(j.f8867.confirmed.by)} · ${esc(String(j.f8867.confirmed.at).slice(0, 16).replace('T', ' '))}${j.f8867.confirmed.note ? ' · ' + esc(j.f8867.confirmed.note) : ''}</p>` : '<small>Not reviewed yet for this year.</small>'}
       ${home && home.me && home.me.owner ? `<label class="chk"><input id="carry" type="checkbox"${j.f8867 && j.f8867.carry ? ' checked' : ''}> Keep last year's 8867 answers (agent saves them unchanged and flags them)</label>` : ''}
@@ -124,6 +152,7 @@ async function ret(id) {
     <p class="muted"><small>To run: open SuccessTax in Chrome on your computer, sign in yourself, click the gold <b>CM</b> button, pick this return, press <b>Start</b>.</small></p>`;
   document.querySelectorAll('input[name=mode]').forEach(x => x.onchange = () => { document.querySelectorAll('.opt').forEach(o => o.classList.toggle('sel', o.querySelector('input').checked)); $('resBox').classList.toggle('hidden', x.value !== 'DRAFT' || !x.checked); });
   if ($('carry')) $('carry').onchange = async () => { try { await api('carry8867', {returnId: id, on: $('carry').checked}, 'Saving…'); msg($('carry').checked ? 'The agent will keep last year\'s 8867 answers and flag them for you.' : '8867 left to you.'); } catch (e) { msg(e.message, true); } };
+  $('revGo').onclick = () => reviewView(id).catch(e => msg(e.message, true));
   $('ok8867').onclick = async () => { try { await api('confirm8867', {returnId: id, note: $('n8867').value}, 'Recording…'); msg('8867 review recorded.'); await ret(id); } catch (e) { msg(e.message, true); } };
   $('pdfIn').onchange = async () => { const f = $('pdfIn').files[0]; if (!f) return;
     if (f.size > 25e6) return msg('That PDF is over 25 MB.', true);

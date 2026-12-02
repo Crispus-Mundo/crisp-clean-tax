@@ -103,9 +103,11 @@
     catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} }
   }
 
-  function show(html, boot) {
+  var TITLE = 'Crisp Clean Client Portal';
+  function show(html, boot, title) {
     html = html.split(TOKEN).join(boot);
     document.open(); document.write(html); document.close();
+    try { if (!document.title) document.title = title || TITLE; } catch (e) {}
   }
 
   function fail() {
@@ -127,16 +129,16 @@
       .then(function (t) { return JSON.parse(t); })
       .then(function (r) {
         if (!r || !r.ok || !r.boot) throw new Error((r && r.error) || 'bad reply');
-        if (r.html) { writeCache(r.ver, r.html); return show(r.html, r.boot); }
-        if (cached && cached.html && cached.ver === r.ver) return show(cached.html, r.boot);
+        if (r.html) { writeCache(r.ver, r.html); return show(r.html, r.boot, r.title); }
+        if (cached && cached.html && cached.ver === r.ver) return show(cached.html, r.boot, r.title);
         // Cache missing or mismatched: ask for the full page once.
         return post({ k: 'shell', v: '' }).then(function (t) {
           var r2 = JSON.parse(t);
           if (!r2 || !r2.ok || !r2.html) throw new Error('bad reply');
-          writeCache(r2.ver, r2.html); show(r2.html, r2.boot);
+          writeCache(r2.ver, r2.html); show(r2.html, r2.boot, r2.title);
         });
       })
-      .catch(fail);
+      .catch(function () { if (document.getElementById('ccErr')) fail(); });
   }
 
   document.getElementById('ccRetry').addEventListener('click', load);

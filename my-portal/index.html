@@ -8,7 +8,10 @@
   // "sid" is reserved by Google Apps Script (it shows "Page Not Found"), so it is passed on as "item".
   ["go", "sid", "item", "page", "t", "s", "r"].forEach(function (k) { var v = q.get(k); if (v && /^[A-Za-z0-9_\-.]{1,120}$/.test(v)) keep.set(k === "sid" ? "item" : k, v); });
   var s = keep.toString();
-  location.replace(P + (s ? "?" + s : ""));
+  // Dec 2, 2026 (v4.2): portal links open the in-app portal (no script.google.com page, so no "/u/1/" error).
+  // Links to the separate pages (?page=...) still go straight to the script.
+  if (keep.get("page")) { location.replace(P + "?" + s); return; }
+  location.replace("../portal-app/portal.html" + (s ? "?" + s : ""));
 })();
 </script></head>
 <body style="font-family:system-ui;background:#FAF7F0;color:#1B2951;padding:40px;text-align:center">

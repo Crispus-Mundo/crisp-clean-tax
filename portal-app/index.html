@@ -95,7 +95,10 @@ ol{padding-left:20px;margin:6px 0}li{margin:5px 0}
   var q = new URLSearchParams(location.search);
   var go = q.get('go'); if (!GO[go]) go = '';
   var sid = (q.get('item') || q.get('sid') || '').replace(/[^A-Za-z0-9]/g, '');
-  var target = PORTAL + (go ? '?go=' + go + (sid ? '&item=' + sid : '') : '');
+  // Dec 2, 2026 (v4.2): open the portal inside the app (portal.html) instead of jumping to script.google.com,
+  // which Google rewrites to /macros/u/1/ ("Sorry, unable to open the file") on phones with several Google accounts.
+  // The classic link is still offered on portal.html if anything goes wrong. PORTAL is kept for reference.
+  var target = 'portal.html' + (go ? '?go=' + go + (sid ? '&item=' + sid : '') : '');
   var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true || q.get('app') === '1';
   document.getElementById('openNow').href = target;
   document.getElementById('openWeb').href = target;

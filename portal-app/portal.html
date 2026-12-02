@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1B2951">
+<title>Crisp Clean Client Portal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<!--
+  Crisp Clean Client Portal — GitHub app loader (v4.2, Dec 2, 2026).
+  This page holds NO client data and NO copy of the portal code. It downloads the same portal screens the
+  Apps Script web app serves (Bridge.gs, doPost "shell"), keeps them on this device, and sends every portal
+  request to the same api() the portal always used — in the background, without opening script.google.com.
+  That avoids Google's "/macros/u/1/" rewrite ("Sorry, unable to open the file") on phones signed into
+  several Google accounts. Client data stays in the firm's Google account.
+-->
+<style>
+  html,body{margin:0;height:100%;background:#F8F5EF;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1B2951}
+  .bar{background:#1B2951;border-bottom:4px solid #C9A45C;padding:18px 20px;display:flex;align-items:center;gap:14px}
+  .bar .mk{width:44px;height:44px;border-radius:50%;background:#F8F5EF;border:2px solid #C9A45C;display:flex;align-items:center;justify-content:center;font:700 17px Georgia,serif;color:#1B2951}
+  .bar b{display:block;color:#C9A45C;font:700 22px Georgia,serif;letter-spacing:.18em}
+  .bar span{color:#F8F5EF;font-size:13px;letter-spacing:.06em}
+  .mid{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:60px 24px}
+  .ring{width:96px;height:96px;border-radius:50%;border:8px solid #1B2951;display:flex;align-items:center;justify-content:center}
+  .ring i{width:74px;height:74px;border-radius:50%;border:2px solid #C9A45C;display:flex;align-items:center;justify-content:center;font:700 30px Georgia,serif;font-style:normal}
+  h1{font:700 28px Georgia,serif;margin:22px 0 8px}
+  p{max-width:420px;line-height:1.5;margin:8px 0}
+  .dots{margin:18px 0 6px;height:12px}
+  .dots i{display:inline-block;width:10px;height:10px;margin:0 4px;border-radius:50%;background:#C9A45C;opacity:.3;animation:d 1.2s infinite}
+  .dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+  @keyframes d{40%{opacity:1}}
+  .btn{display:inline-block;margin:10px 6px 0;padding:14px 26px;border-radius:30px;background:#1B2951;color:#fff;text-decoration:none;font-weight:600;border:0;font-size:16px;cursor:pointer}
+  .btn.alt{background:transparent;color:#1B2951;border:2px solid #1B2951}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="bar"><div class="mk">CC</div><div><b>CRISP CLEAN</b><span>Tax preparation · Tax planning · Resolution</span></div></div>
+<div class="mid">
+  <div class="ring"><i>CC</i></div>
+  <h1 id="ccH">Opening your portal</h1>
+  <div class="dots" id="ccDots"><i></i><i></i><i></i></div>
+  <p id="ccMsg"></p>
+  <div id="ccErr" class="hide">
+    <button class="btn" id="ccRetry" type="button">Try again</button>
+    <a class="btn alt" id="ccClassic" href="#" rel="noopener">Open the classic portal</a>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var EXEC = 'https://script.google.com/macros/s/AKfycbww5S-QVvXhuxUznEo-zGx_xjJJ00JtcM6avEdLEl-jp6VPQZfaYGqhJuwNxLPwA7tz/exec';
+  var KEY = 'ccPortalShell.v1';
+  var TOKEN = '__CC_BOOT__';
+
+  // Same go/item handling the app always used; also accepts the older "sid".
+  var q = new URLSearchParams(location.search);
+  var GO = { sugg: 1, plan: 1, tasks: 1, goals: 1, docs: 1, pay: 1, messages: 1, cupd: 1, estate: 1 };
+  var go = q.get('go'); if (!GO[go]) go = '';
+  var item = (q.get('item') || q.get('sid') || '').replace(/[^A-Za-z0-9_\-]/g, '').slice(0, 60);
+  var classic = EXEC + (go ? '?go=' + go + (item ? '&item=' + item : '') : '');
+  document.getElementById('ccClassic').href = classic;
+
+  function post(obj) {
+    return fetch(EXEC, {
+      method: 'POST', credentials: 'omit', redirect: 'follow', cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(obj)
+    }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+  }
+
+  // google.script.* stand-ins so the portal page runs unchanged outside Google's frame.
+  function runner(ok, bad) {
+    return {
+      withSuccessHandler: function (h) { return runner(h, bad); },
+      withFailureHandler: function (h) { return runner(ok, h); },
+      withUserObject: function () { return runner(ok, bad); },
+      api: function (action, payloadJson, token) {
+        post({ k: 'api', action: action, payload: payloadJson, token: token }).then(
+          function (raw) { if (ok) ok(raw); },
+          function () { if (bad) bad(new Error('We could not reach the portal. Check your connection and try again.')); }
+        );
+      }
+    };
+  }
+  var loc = { parameter: {}, parameters: {}, hash: (location.hash || '').slice(1) };
+  if (go) { loc.parameter.go = go; loc.parameters.go = [go]; }
+  if (item) { loc.parameter.item = item; loc.parameter.sid = item; loc.parameters.item = [item]; loc.parameters.sid = [item]; }
+  window.google = window.google || {};
+  window.google.script = {
+    run: runner(null, null),
+    url: { getLocation: function (cb) { setTimeout(function () { try { cb(loc); } catch (e) {} }, 0); } },
+    history: { push: function () {}, replace: function () {}, setChangeHandler: function () {} },
+    host: { origin: location.origin, close: function () {}, setHeight: function () {}, setWidth: function () {}, editor: { focus: function () {} } }
+  };
+
+  function readCache() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function writeCache(ver, html) {
+    try { localStorage.setItem(KEY, JSON.stringify({ ver: ver, html: html })); }
+    catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} }
+  }
+
+  function show(html, boot) {
+    html = html.split(TOKEN).join(boot);
+    document.open(); document.write(html); document.close();
+  }
+
+  function fail() {
+    document.getElementById('ccH').textContent = 'We could not open your portal';
+    document.getElementById('ccDots').className = 'dots hide';
+    document.getElementById('ccMsg').textContent = navigator.onLine === false
+      ? 'You appear to be offline. Connect to the internet and tap Try again.'
+      : 'Please tap Try again. If it still does not open, use the classic portal button.';
+    document.getElementById('ccErr').className = '';
+  }
+
+  function load() {
+    document.getElementById('ccH').textContent = 'Opening your portal';
+    document.getElementById('ccDots').className = 'dots';
+    document.getElementById('ccMsg').textContent = '';
+    document.getElementById('ccErr').className = 'hide';
+    var cached = readCache();
+    post({ k: 'shell', v: (cached && cached.ver) || '' })
+      .then(function (t) { return JSON.parse(t); })
+      .then(function (r) {
+        if (!r || !r.ok || !r.boot) throw new Error((r && r.error) || 'bad reply');
+        if (r.html) { writeCache(r.ver, r.html); return show(r.html, r.boot); }
+        if (cached && cached.html && cached.ver === r.ver) return show(cached.html, r.boot);
+        // Cache missing or mismatched: ask for the full page once.
+        return post({ k: 'shell', v: '' }).then(function (t) {
+          var r2 = JSON.parse(t);
+          if (!r2 || !r2.ok || !r2.html) throw new Error('bad reply');
+          writeCache(r2.ver, r2.html); show(r2.html, r2.boot);
+        });
+      })
+      .catch(fail);
+  }
+
+  document.getElementById('ccRetry').addEventListener('click', load);
+  load();
+})();
+</script>
+</body>
+</html>

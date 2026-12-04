@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Crispus Mundo Tax Agent",
   "short_name": "Mundo Tax Agent",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Drafts returns for review and enters signed-off returns in SuccessTax while the preparer watches. Never e-files, signs, pays or marks Complete.",
   "permissions": ["sidePanel", "scripting", "tabs", "storage"],
   "host_permissions": ["https://*.mytaxoffice.com/*", "https://script.google.com/*", "https://script.googleusercontent.com/*"],

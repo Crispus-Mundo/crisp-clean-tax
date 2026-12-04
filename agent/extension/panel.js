@@ -155,7 +155,7 @@ $('pdfBtn').onclick = async () => {
     if (done || !t || !t.url || t.status !== 'complete') return;
     const buf = await pdfInTab(t); if (!buf || done) return; done = true;
     try { const x = await api('returnPdf', {returnId: id, runId, base64: b64(buf), final: $('pdfFinal').checked});
-      $('pdfOut').innerHTML = `<p class="ok">✓ Saved: <a href="${esc(x.url)}" target="_blank">${esc(x.name)}</a></p>`; log('📄 Return PDF saved to FIRM INTERNAL.'); }
+      $('pdfOut').innerHTML = `<p class="ok">✓ Saved: <a href="${esc(x.url)}" target="_blank">${esc(x.name)}</a></p>` + (x.clientUrl ? `<p class="ok">✓ Client file (01 Filed Returns): <a href="${esc(x.clientUrl)}" target="_blank">open</a></p>` : '') + (x.clientNote ? `<p class="bad">${esc(x.clientNote)}</p>` : ''); log('📄 Return PDF saved to FIRM INTERNAL.'); }
     catch (e) { $('pdfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
   };
   const onUp = (tid, info, t) => { if (info.status === 'complete') tryTab(t); };

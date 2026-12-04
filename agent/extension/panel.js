@@ -98,13 +98,13 @@ async function run() {
       if (r.action === 'refused') { refusals++; last = 'Your last step was refused: ' + r.reason; log(`⛔ ${r.step}. ${r.did} — ${r.reason}`);
         if (refusals >= 5) { log('■ Stopped after 5 refused steps in a row. Check the screen.'); break; } continue; }
       refusals = 0;
-      if (['click', 'check', 'type', 'select'].includes(r.action)) {
+      if (['click', 'dblclick', 'check', 'type', 'select'].includes(r.action)) {
         const [fid, n] = r.ref.split(':');
         const done = (await chrome.scripting.executeScript({target: {tabId: t.id, frameIds: [Number(fid)]}, func: mtaPageAct,
           args: [r.action, n, r.value ?? '', MTA_BLOCKED.source, MTA_IDENTITY.source]}))[0].result;
         last = `${r.did}: ${done.note}`;
         log(`${done.ok ? '✓' : '⚠'} ${r.step}. ${r.did}${r.action === 'type' ? ' = ' + r.value : ''} — ${done.note}`);
-        await sleep(r.action === 'click' ? 900 : 250);
+        await sleep(r.action === 'click' || r.action === 'dblclick' ? 900 : 250);
       } else if (r.action === 'scroll') { await chrome.scripting.executeScript({target: {tabId: t.id, allFrames: true}, func: () => window.scrollBy(0, innerHeight * 0.8)}); last = 'scrolled'; }
       else if (r.action === 'wait') { await sleep(1500); last = 'waited'; }
       else if (r.action === 'flag') { last = 'flag written'; log(`🚩 ${r.step}. ${r.category}: ${r.message}`); }

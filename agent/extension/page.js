@@ -49,6 +49,10 @@ async function mtaPageAct(action, n, value, blockedSrc, identitySrc) {
   const words = [e.innerText, e.value, e.title, e.getAttribute('aria-label'), e.name, e.id, e.getAttribute('href')].join(' ');
   e.scrollIntoView({block: 'center'});
   const flash = c => { e.style.outline = '3px solid ' + c; };
+  if (action === 'dblclick') { // v1.6: SuccessTax opens a client row only on double-click
+    if (blocked.test(words)) return {ok: false, note: 'refused in page: preparer-only control'};
+    flash('#C9A961'); e.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true, view: window})); return {ok: true, note: 'double-clicked'};
+  }
   if (action === 'click' || action === 'check') {
     if (blocked.test(words)) return {ok: false, note: 'refused in page: preparer-only control'};
     if (e.type === 'password' || e.type === 'file') return {ok: false, note: 'restricted element'};
